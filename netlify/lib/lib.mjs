@@ -72,3 +72,55 @@ export async function sendLead({ userId, click, time }) {
 }
 
 export const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+// ---------- CRM ----------
+export const STATUSES = {
+  started: "Лід (натиснув Start)",
+  wrote: "Написав",
+  client: "Клієнт",
+  lost: "Втрачено",
+};
+
+export async function getCfg() { return (await getJSON("cfg")) || { admins: [] }; }
+export async function saveCfg(c) { await setJSON("cfg", c); }
+
+export function isAdminReq(req) {
+  const k = new URL(req.url).searchParams.get("key") || req.headers.get("x-admin-key");
+  return !!env("ADMIN_KEY") && k === env("ADMIN_KEY");
+}
+
+export function device(ua = "") {
+  if (!ua) return "";
+  if (/iPhone|iPad|iPod/i.test(ua)) return "iPhone";
+  if (/Android/i.test(ua)) return "Android";
+  return "Комп'ютер";
+}
+export function app(ua = "") {
+  if (!ua) return "";
+  if (/Instagram/i.test(ua)) return "Instagram";
+  if (/FBAN|FBAV|FB_IAB|FBIOS|FB4A/i.test(ua)) return "Facebook";
+  return "Браузер";
+}
+export const kyivDate = (ts = Date.now()) => new Date(ts).toLocaleDateString("sv-SE", { timeZone: "Europe/Kiev" });
+export function fmtTime(ts) {
+  if (!ts) return "—";
+  return new Date(ts).toLocaleString("uk-UA", { timeZone: "Europe/Kiev", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+}
+export function userLink(u) {
+  const name = esc(u?.name || "Без імені");
+  return u?.username ? `<a href="https://t.me/${esc(u.username)}">${name}</a> (@${esc(u.username)})` : `<a href="tg://user?id=${u?.id}">${name}</a>`;
+}
+export function sourceText(l) {
+  if (l.direct) return "напряму в бота (без кліку з реклами)";
+  const p = ["Facebook"];
+  if (l.g) p.push("група " + l.g);
+  if (l.cmp) p.push("кампанія «" + l.cmp + "»");
+  if (l.ad) p.push("оголошення " + l.ad);
+  if (l.device) p.push(l.device + " · " + l.app);
+  return p.join(" · ");
+}
+export async function notifyAdmins(text) {
+  const cfg = await getCfg();
+  await Promise.allSettled(cfg.admins.map((id) =>
+    tg("sendMessage", { chat_id: id, text, parse_mode: "HTML", disable_web_page_preview: true })));
+}

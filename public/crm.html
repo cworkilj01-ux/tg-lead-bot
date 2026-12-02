@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>CRM — ліди з реклами</title>
+<style>
+  :root{--bg:#0e1726;--card:#16233a;--card2:#1c2c48;--text:#eef2f8;--muted:#93a3bd;--line:#26385a;
+        --accent:#f5c542;--blue:#2aabee;--green:#3ecf8e;--red:#ff6b6b;--violet:#a78bfa}
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;background:var(--bg);color:var(--text);font-size:14px}
+  .wrap{max-width:1200px;margin:0 auto;padding:16px}
+  header{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center;margin-bottom:14px}
+  h1{font-size:20px} .meta{color:var(--muted);font-size:13px}
+  .bar{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px;align-items:center}
+  .seg{display:flex;background:var(--card);border-radius:10px;padding:3px}
+  .seg button{background:none;border:0;color:var(--muted);padding:7px 12px;border-radius:8px;cursor:pointer;font:inherit}
+  .seg button.on{background:var(--card2);color:var(--text);font-weight:600}
+  select,input,button.b{font:inherit;color:var(--text);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:7px 10px}
+  button.b{cursor:pointer}
+  .dates{display:flex;align-items:center;gap:6px;background:var(--card);border-radius:10px;padding:3px 8px}
+  .dates.on{outline:1px solid var(--accent)} .dates input{padding:5px 6px;color-scheme:dark} .dates span{color:var(--muted);font-size:13px}
+  .funnel{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:16px}
+  .st{background:var(--card);border-radius:12px;padding:12px 14px}
+  .st .n{font-size:28px;font-weight:800} .st .l{color:var(--muted);font-size:12px} .st .p{font-size:12px;color:var(--accent);margin-top:2px;min-height:16px}
+  h3{font-size:14px;margin:0 0 8px;color:var(--muted);font-weight:600}
+  table{width:100%;border-collapse:collapse;background:var(--card);border-radius:12px;overflow:hidden;margin-bottom:16px}
+  th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--muted);font-weight:600;font-size:12px;background:var(--card2)}
+  .src{color:var(--muted);font-size:12px}
+  .badge{display:inline-block;padding:3px 8px;border-radius:99px;font-size:12px;font-weight:600;white-space:nowrap;margin-bottom:4px}
+  .s-started{background:#4a3b0f;color:var(--accent)} .s-wrote{background:#10344d;color:var(--blue)}
+  .s-client{background:#2e2350;color:var(--violet)} .s-lost{background:#45202a;color:var(--red)}
+  td select{padding:4px 6px;font-size:13px} td input{width:100%;padding:5px 7px;font-size:13px}
+  a{color:var(--blue)} .ok{color:var(--green)} .no{color:var(--red)} .unk{color:var(--muted)}
+  tr.new td{animation:flash 2.5s ease} @keyframes flash{from{background:#3a3214}to{background:transparent}}
+  .empty{padding:30px;text-align:center;color:var(--muted)}
+  #login{max-width:360px;margin:80px auto;background:var(--card);padding:24px;border-radius:14px;display:none}
+  #login h2{margin-bottom:12px} #login input{width:100%;margin-bottom:10px} #login button{width:100%;background:var(--blue);border:0}
+  @media (max-width:760px){
+    .funnel{grid-template-columns:repeat(2,1fr)} .dates{width:100%}
+    thead{display:none} table,tbody,tr,td{display:block;width:100%}
+    tr{border-bottom:6px solid var(--bg)} td{border:0;padding:5px 12px}
+    td[data-l]::before{content:attr(data-l);display:block;color:var(--muted);font-size:11px}
+  }
+</style>
+</head>
+<body>
+<div id="login">
+  <h2>Вхід у CRM</h2>
+  <input id="keyInput" type="password" placeholder="Ключ доступу (ADMIN_KEY)">
+  <button class="b" id="keyBtn">Увійти</button>
+  <p class="no" id="loginErr" style="margin-top:8px;font-size:13px"></p>
+</div>
+
+<div class="wrap" id="app" style="display:none">
+  <header>
+    <div><h1>Ліди з реклами → Telegram-бот</h1><div class="meta" id="meta"></div></div>
+    <div class="bar" style="margin:0"><button class="b" id="csvBtn">⬇ CSV</button><button class="b" id="logoutBtn">Вийти</button></div>
+  </header>
+
+  <div class="bar">
+    <div class="seg" id="period">
+      <button data-p="today" class="on">Сьогодні</button><button data-p="yesterday">Вчора</button>
+      <button data-p="7">7 днів</button><button data-p="30">30 днів</button><button data-p="all">Все</button>
+    </div>
+    <div class="dates" id="dates"><span>Дата:</span><input type="date" id="dFrom"><span>—</span><input type="date" id="dTo"></div>
+    <select id="srcFilter"><option value="">Усі групи</option></select>
+    <select id="stFilter"><option value="">Усі статуси</option></select>
+  </div>
+
+  <div class="funnel" id="funnel"></div>
+  <div id="diag"></div>
+
+  <table>
+    <thead><tr><th>Start</th><th>Пристрій</th><th>Джерело</th><th>Людина в Telegram</th><th>Написав</th><th>Статус</th><th style="width:24%">Нотатка</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+</div>
+
+<script>
+(function(){
+  var KEY = ''; try { KEY = localStorage.getItem('crmKey') || ''; } catch(e){}
+  var DATA = null, PERIOD = 'today', SEEN = null;
+  var $ = function(id){ return document.getElementById(id); };
+  function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
+  function fmt(ts){ return ts ? new Date(ts).toLocaleString('uk-UA',{timeZone:'Europe/Kiev',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}) : '—'; }
+  function kyivStr(ts){ return new Date(ts).toLocaleDateString('sv-SE',{timeZone:'Europe/Kiev'}); }
+  function pct(a,b){ return b ? Math.round(a/b*100)+'%' : ''; }
+  function period(){
+    var today = kyivStr(Date.now()), from, to;
+    if (PERIOD==='today') from = to = today;
+    else if (PERIOD==='yesterday') from = to = kyivStr(Date.now()-864e5);
+    else if (PERIOD==='7') { from = kyivStr(Date.now()-6*864e5); to = today; }
+    else if (PERIOD==='30') { from = kyivStr(Date.now()-29*864e5); to = today; }
+    else if (PERIOD==='custom') { from = $('dFrom').value; to = $('dTo').value || from; if (to < from) { var x=from; from=to; to=x; } }
+    else return { from:'', to:'9999-99-99' };
+    return { from: from, to: to };
+  }
+  function inPeriod(ts, p){ var d = kyivStr(ts); return d >= p.from && d <= p.to; }
+
+  function showLogin(msg){ $('app').style.display='none'; $('login').style.display='block'; $('loginErr').textContent = msg||''; }
+  $('keyBtn').onclick = function(){ KEY = $('keyInput').value.trim(); try{localStorage.setItem('crmKey',KEY);}catch(e){} load(); };
+  $('keyInput').onkeydown = function(e){ if(e.key==='Enter') $('keyBtn').click(); };
+  $('logoutBtn').onclick = function(){ try{localStorage.removeItem('crmKey');}catch(e){} KEY=''; showLogin(); };
+  $('period').onclick = function(e){
+    var b = e.target.closest('button'); if(!b) return; PERIOD = b.dataset.p;
+    [].forEach.call(this.children,function(x){x.classList.toggle('on',x===b);}); $('dates').classList.remove('on'); load();
+  };
+  function onDate(){ if (!$('dFrom').value && $('dTo').value) $('dFrom').value = $('dTo').value; if (!$('dFrom').value) return;
+    PERIOD='custom'; [].forEach.call($('period').children,function(x){x.classList.remove('on');}); $('dates').classList.add('on'); load(); }
+  $('dFrom').onchange = onDate; $('dTo').onchange = onDate;
+  $('srcFilter').onchange = render; $('stFilter').onchange = render;
+
+  function load(){
+    if(!KEY){ showLogin(); return; }
+    var p = period(), qs = p.from ? '&from='+p.from+'&to='+p.to : '&from=all';
+    fetch('/api/data?key='+encodeURIComponent(KEY)+qs,{cache:'no-store'})
+      .then(function(r){ if(r.status===401) throw new Error('auth'); return r.json(); })
+      .then(function(d){
+        $('login').style.display='none'; $('app').style.display='block';
+        var fresh = {}; if (SEEN) d.leads.forEach(function(l){ if(!SEEN[l.id]) fresh[l.id]=1; });
+        SEEN = {}; d.leads.forEach(function(l){ SEEN[l.id]=1; });
+        DATA = d; DATA.fresh = fresh;
+        if (!$('stFilter').options[1]) Object.keys(d.statuses).forEach(function(k){ var o=document.createElement('option'); o.value=k; o.textContent=d.statuses[k]; $('stFilter').appendChild(o); });
+        if (Object.keys(fresh).length && document.hidden) document.title = '🆕 Новий лід — CRM';
+        render();
+      })
+      .catch(function(e){ if(e.message==='auth') showLogin('Невірний ключ доступу'); });
+  }
+  document.addEventListener('visibilitychange',function(){ if(!document.hidden) document.title='CRM — ліди з реклами'; });
+
+  function render(){
+    if(!DATA) return;
+    var p = period(), src = $('srcFilter').value, stf = $('stFilter').value;
+    $('meta').textContent = 'Адміністраторів у боті: ' + DATA.admins + ' · оновлюється кожні 20 с · ' + new Date().toLocaleTimeString('uk-UA');
+
+    var groups = {}; DATA.leads.forEach(function(l){ groups[l.direct?'direct':(l.g||'none')]=1; }); DATA.visits.forEach(function(v){ groups[v.g||'none']=1; });
+    var cur = $('srcFilter').value;
+    $('srcFilter').innerHTML = '<option value="">Усі групи</option>' + Object.keys(groups).map(function(k){
+      var n = k==='direct'?'Напряму в бота':k==='none'?'Без мітки':'Група: '+k;
+      return '<option value="'+esc(k)+'"'+(k===cur?' selected':'')+'>'+esc(n)+'</option>'; }).join('');
+
+    var visits = DATA.visits.filter(function(v){ return v.d>=p.from && v.d<=p.to && (!src || (v.g||'none')===src); });
+    var leads = DATA.leads.filter(function(l){ return inPeriod(l.t,p) && (!src || (l.direct?'direct':(l.g||'none'))===src); });
+    var vN = visits.reduce(function(a,v){return a+v.n;},0);
+    var fromAds = leads.filter(function(l){return !l.direct;}).length;
+    var wrote = leads.filter(function(l){return l.wT;}).length;
+    var clients = leads.filter(function(l){return l.status==='client';}).length;
+    function st(n,l,pp){ return '<div class="st"><div class="n">'+n+'</div><div class="l">'+l+'</div><div class="p">'+pp+'</div></div>'; }
+    $('funnel').innerHTML =
+      st(vN,'Переходів з реклами','') +
+      st(leads.length,'Лідів (натиснули Start)', vN ? pct(fromAds,vN)+' переходів стали лідами' : '') +
+      st(wrote,'Написали', pct(wrote,leads.length)+(leads.length?' від лідів':'')) +
+      st(clients,'Клієнтів', pct(clients,leads.length)+(leads.length?' від лідів':''));
+
+    var dv = {};
+    visits.forEach(function(v){ var x = dv[v.dev] || (dv[v.dev]={v:0,l:0}); x.v += v.n; });
+    leads.filter(function(l){return !l.direct;}).forEach(function(l){ var k=(l.device||'?')+' · '+(l.app||'?'); var x = dv[k] || (dv[k]={v:0,l:0}); x.l++; });
+    var keys = Object.keys(dv).sort(function(a,b){return dv[b].v-dv[a].v;});
+    $('diag').innerHTML = keys.length ? '<h3>За пристроєм</h3><table><thead><tr><th>Пристрій · де відкрив</th><th>Переходів</th><th>Лідів</th><th>Конверсія</th></tr></thead><tbody>'+
+      keys.map(function(k){ var x=dv[k]; return '<tr><td data-l="Пристрій">'+esc(k)+'</td><td data-l="Переходів">'+x.v+'</td><td data-l="Лідів">'+x.l+'</td><td data-l="Конверсія" class="'+(x.v&&!x.l?'no':'ok')+'">'+(pct(x.l,x.v)||'—')+'</td></tr>'; }).join('')+'</tbody></table>' : '';
+
+    var list = leads.filter(function(l){ return !stf || l.status===stf; });
+    if (!list.length) { $('rows').innerHTML = '<tr><td colspan="7" class="empty">За цей період лідів немає</td></tr>'; return; }
+    $('rows').innerHTML = list.map(function(l){
+      var u = l.user ? (l.user.username ? '<a href="https://t.me/'+esc(l.user.username)+'" target="_blank">'+esc(l.user.name||l.user.username)+'</a><div class="src">@'+esc(l.user.username)+'</div>'
+                                         : '<a href="tg://user?id='+l.user.id+'">'+esc(l.user.name||'Без імені')+'</a><div class="src">id '+l.user.id+'</div>') : '—';
+      var srcTxt = l.direct ? '<span class="unk">напряму в бота</span>' : '<b>'+esc(l.g||'без мітки')+'</b>'+((l.ad||l.cmp)?'<div class="src">'+esc([l.cmp,l.ad?'ID '+l.ad:''].filter(Boolean).join(' · '))+'</div>':'');
+      var opts = Object.keys(DATA.statuses).map(function(k){ return '<option value="'+k+'"'+(k===l.status?' selected':'')+'>'+esc(DATA.statuses[k])+'</option>'; }).join('');
+      return '<tr class="'+(DATA.fresh[l.id]?'new':'')+'">'+
+        '<td data-l="Start">'+fmt(l.t)+(l.sent?'':'<div class="src">Meta: не надіслано</div>')+'</td>'+
+        '<td data-l="Пристрій">'+(l.device?esc(l.device+' · '+l.app):'—')+'</td>'+
+        '<td data-l="Джерело">'+srcTxt+'</td>'+
+        '<td data-l="Людина">'+u+'</td>'+
+        '<td data-l="Написав">'+(l.wT?fmt(l.wT)+(l.msgs>1?'<div class="src">'+l.msgs+' повід.</div>':''):'—')+'</td>'+
+        '<td data-l="Статус"><span class="badge s-'+l.status+'">'+esc(DATA.statuses[l.status]||l.status)+'</span><br><select data-id="'+l.id+'" class="stSel">'+opts+'</select></td>'+
+        '<td data-l="Нотатка"><input data-id="'+l.id+'" class="noteIn" value="'+esc(l.note)+'" placeholder="Що хоче, домовленості…"></td></tr>';
+    }).join('');
+  }
+
+  function save(id, patch){
+    patch.id = id;
+    fetch('/api/data?key='+encodeURIComponent(KEY),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(patch)})
+      .then(function(){ DATA.leads.forEach(function(l){ if(String(l.id)===String(id)) for(var k in patch) if(k!=='id') l[k]=patch[k]; }); render(); });
+  }
+  $('rows').addEventListener('change',function(e){
+    var t=e.target;
+    if (t.classList.contains('stSel')) save(t.dataset.id,{status:t.value});
+    if (t.classList.contains('noteIn')) save(t.dataset.id,{note:t.value});
+  });
+
+  $('csvBtn').onclick = function(){
+    var p = period();
+    var rows = [['Start','Пристрій','Група','Кампанія','Оголошення','Імʼя','Username','Telegram ID','Написав','Статус','Нотатка']];
+    DATA.leads.filter(function(l){return inPeriod(l.t,p);}).forEach(function(l){
+      rows.push([fmt(l.t), l.device?l.device+' · '+l.app:'', l.direct?'напряму':l.g, l.cmp, l.ad, l.user&&l.user.name, l.user&&l.user.username, l.user&&l.user.id, l.wT?fmt(l.wT):'', DATA.statuses[l.status]||l.status, l.note]);
+    });
+    var csv = '﻿'+rows.map(function(r){ return r.map(function(c){ return '"'+String(c==null?'':c).replace(/"/g,'""')+'"'; }).join(';'); }).join('\n');
+    var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'})); a.download='leads.csv'; a.click();
+  };
+
+  load();
+  setInterval(function(){ var a=document.activeElement; if(!a || !a.classList || !a.classList.contains('noteIn')) load(); }, 20000);
+})();
+</script>
+</body>
+</html>
