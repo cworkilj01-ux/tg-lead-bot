@@ -26,7 +26,7 @@ export default async (req) => {
     }).catch(() => {});
     const info = await tg("getWebhookInfo");
     return page("✅ Готово", `
-<p><b>URL для оголошення:</b><br><code>${esc(base)}/go</code></p>
+<p><b>URL для оголошення:</b><br><code>${esc(base)}</code> (одразу відкриває бота)</p>
 <p><b>Посилання на бота:</b><br><a href="https://t.me/${esc(me.username)}">https://t.me/${esc(me.username)}</a></p>
 <p>Вебхук: <code>${esc(info.url)}</code>${info.last_error_message ? `<br>⚠️ Остання помилка: ${esc(info.last_error_message)}` : ""}</p>
 <p>Тестовий режим Meta (Test Events): <b>${env("META_TEST_EVENT_CODE") ? "увімкнено — після перевірки видаліть META_TEST_EVENT_CODE" : "вимкнено"}</b></p>`);

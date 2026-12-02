@@ -1,6 +1,7 @@
 # Переходник Facebook → Telegram-бот (Lead при нажатии Start)
 
-Путь: реклама → `https://ВАШ-ДОМЕН/go` (кнопка «Відкрити Telegram») → бот → **Start** → событие **Lead** в Meta.
+Путь: реклама → `https://ВАШ-ДОМЕН` → **сразу бот** (без страницы) → **Start** → событие **Lead** в Meta.
+При переходе сервер незаметно сохраняет fbclid, чтобы Lead связывался с рекламой.
 
 ## Переменные (Netlify → Keys and secrets)
 | Переменная | Что вписать |
@@ -15,7 +16,7 @@
 | `META_TEST_EVENT_CODE` | только на время проверки (Events Manager → Test Events) |
 
 ## Адреса
-- Страница для рекламы: `/go`
+- Ссылка для рекламы: `https://ВАШ-ДОМЕН` (или `/go`) — сразу открывает бота
 - Настройка (один раз и после смены токена): `/telegram/setup?secret=ВАШ_TELEGRAM_WEBHOOK_SECRET`
 - Webhook: `/telegram/webhook` (проверяет секрет)
 
