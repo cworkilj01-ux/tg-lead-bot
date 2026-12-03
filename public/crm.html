@@ -21,7 +21,7 @@
   button.b{cursor:pointer}
   .dates{display:flex;align-items:center;gap:6px;background:var(--card);border-radius:10px;padding:3px 8px}
   .dates.on{outline:1px solid var(--accent)} .dates input{padding:5px 6px;color-scheme:dark} .dates span{color:var(--muted);font-size:13px}
-  .funnel{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-bottom:16px}
+  .funnel{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:16px}
   .st{background:var(--card);border-radius:12px;padding:12px 14px}
   .st .n{font-size:28px;font-weight:800} .st .l{color:var(--muted);font-size:12px} .st .p{font-size:12px;color:var(--accent);margin-top:2px;min-height:16px}
   h3{font-size:14px;margin:0 0 8px;color:var(--muted);font-weight:600}
@@ -74,7 +74,7 @@
   <div id="diag"></div>
 
   <table>
-    <thead><tr><th>Start</th><th>Пристрій</th><th>Джерело</th><th>Людина в Telegram</th><th>Дії після Start</th><th>Статус</th><th style="width:24%">Нотатка</th></tr></thead>
+    <thead><tr><th>Start</th><th>Пристрій</th><th>Джерело</th><th>Людина в Telegram</th><th>Написав</th><th>Статус</th><th style="width:24%">Нотатка</th></tr></thead>
     <tbody id="rows"></tbody>
   </table>
 </div>
@@ -147,15 +147,12 @@
     var vN = visits.reduce(function(a,v){return a+v.n;},0);
     var fromAds = leads.filter(function(l){return !l.direct;}).length;
     var wrote = leads.filter(function(l){return l.wT;}).length;
-    var toCh = leads.filter(function(l){return l.chT;}).length;
-    var toMg = leads.filter(function(l){return l.mgT;}).length;
     var clients = leads.filter(function(l){return l.status==='client';}).length;
     function st(n,l,pp){ return '<div class="st"><div class="n">'+n+'</div><div class="l">'+l+'</div><div class="p">'+pp+'</div></div>'; }
     $('funnel').innerHTML =
       st(vN,'Переходів з реклами','') +
       st(leads.length,'Лідів (натиснули Start)', vN ? pct(fromAds,vN)+' переходів стали лідами' : '') +
-      st(toCh,'Перейшли в канал', pct(toCh,leads.length)+(leads.length?' від лідів':'')) +
-      st(toMg,'Написали менеджеру', pct(toMg,leads.length)+(leads.length?' від лідів':'')+(wrote?' · боту: '+wrote:'')) +
+      st(wrote,'Написали', pct(wrote,leads.length)+(leads.length?' від лідів':'')) +
       st(clients,'Клієнтів', pct(clients,leads.length)+(leads.length?' від лідів':''));
 
     var dv = {};
@@ -177,7 +174,7 @@
         '<td data-l="Пристрій">'+(l.device?esc(l.device+' · '+l.app):'—')+'</td>'+
         '<td data-l="Джерело">'+srcTxt+'</td>'+
         '<td data-l="Людина">'+u+'</td>'+
-        '<td data-l="Дії">'+([l.chT?'<div class="ok">📢 канал · '+fmt(l.chT)+'</div>':'', l.mgT?'<div class="ok">✍️ менеджер · '+fmt(l.mgT)+'</div>':'', l.wT?'<div>💬 боту · '+fmt(l.wT)+(l.msgs>1?' ('+l.msgs+')':'')+'</div>':''].join('')||'<span class="unk">ще нічого</span>')+'</td>'+
+        '<td data-l="Написав">'+(l.wT?fmt(l.wT)+(l.msgs>1?'<div class="src">'+l.msgs+' повід.</div>':''):'—')+'</td>'+
         '<td data-l="Статус"><span class="badge s-'+l.status+'">'+esc(DATA.statuses[l.status]||l.status)+'</span><br><select data-id="'+l.id+'" class="stSel">'+opts+'</select></td>'+
         '<td data-l="Нотатка"><input data-id="'+l.id+'" class="noteIn" value="'+esc(l.note)+'" placeholder="Що хоче, домовленості…"></td></tr>';
     }).join('');
@@ -196,9 +193,9 @@
 
   $('csvBtn').onclick = function(){
     var p = period();
-    var rows = [['Start','Пристрій','Група','Кампанія','Оголошення','Імʼя','Username','Telegram ID','Перейшов у канал','Написав менеджеру','Написав боту','Статус','Нотатка']];
+    var rows = [['Start','Пристрій','Група','Кампанія','Оголошення','Імʼя','Username','Telegram ID','Написав','Статус','Нотатка']];
     DATA.leads.filter(function(l){return inPeriod(l.t,p);}).forEach(function(l){
-      rows.push([fmt(l.t), l.device?l.device+' · '+l.app:'', l.direct?'напряму':l.g, l.cmp, l.ad, l.user&&l.user.name, l.user&&l.user.username, l.user&&l.user.id, l.chT?fmt(l.chT):'', l.mgT?fmt(l.mgT):'', l.wT?fmt(l.wT):'', DATA.statuses[l.status]||l.status, l.note]);
+      rows.push([fmt(l.t), l.device?l.device+' · '+l.app:'', l.direct?'напряму':l.g, l.cmp, l.ad, l.user&&l.user.name, l.user&&l.user.username, l.user&&l.user.id, l.wT?fmt(l.wT):'', DATA.statuses[l.status]||l.status, l.note]);
     });
     var csv = '﻿'+rows.map(function(r){ return r.map(function(c){ return '"'+String(c==null?'':c).replace(/"/g,'""')+'"'; }).join(';'); }).join('\n');
     var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'})); a.download='leads.csv'; a.click();
