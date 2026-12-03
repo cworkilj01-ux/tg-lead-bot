@@ -59,13 +59,20 @@ async function onStart(m, code, isAdm) {
   const user = who(m.from);
   const channel = env("CHANNEL_URL");
   const buttons = [];
-  if (env("MANAGER_URL")) buttons.push([{ text: "✍️ Написати юристу", url: env("MANAGER_URL") }]);
-  if (channel) buttons.push([{ text: "📢 Наш канал", url: channel }]);
+  if (env("MANAGER_URL")) buttons.push([{ text: "✍️ Написати юристу напряму", url: env("MANAGER_URL") }]);
+  if (channel) buttons.push([{ text: "📢 Відгуки та розбори — наш канал", url: channel }]);
   await tg("sendMessage", {
     chat_id: m.chat.id,
     text: env("WELCOME_TEXT",
-      "Вітаємо! 👋\n\nМи — юристи з військового права: відстрочка, ВЛК, ТЦК, права військовослужбовців.\n\n" +
-      "Опишіть коротко вашу ситуацію — юрист зв'яжеться з вами.\n\n🔒 Конфіденційно."),
+      "Вітаємо, {name}! 👋\n\n" +
+      "Ви звернулися до юристів з військового права. Допомагаємо з відстрочкою, ВЛК, ТЦК, виплатами та правами військовослужбовців.\n\n" +
+      "✍️ Щоб ми швидше допомогли, напишіть одним повідомленням:\n" +
+      "1️⃣ Що сталося — коротко опишіть ситуацію\n" +
+      "2️⃣ Чи є документи: повістка, рішення ВЛК, довідки\n" +
+      "3️⃣ Ваше місто\n\n" +
+      "Юрист відповість вам тут особисто.\n\n" +
+      "🔒 Конфіденційно: ваше повідомлення бачить лише юрист.")
+      .replace(/\\n/g, "\n").replace("{name}", m.from.first_name || "друже"),
     reply_markup: buttons.length ? { inline_keyboard: buttons } : undefined,
   });
   if (isAdm) {
@@ -132,7 +139,8 @@ async function onClientMessage(m) {
     }
   }));
   if (first) {
-    await tg("sendMessage", { chat_id: m.chat.id, text: "Дякуємо! Юрист отримав ваше повідомлення і відповість тут найближчим часом. 🙏" });
+    await tg("sendMessage", { chat_id: m.chat.id, text: env("THANKS_TEXT",
+      "Дякуємо! 🙏 Ваше звернення отримав юрист.\n\nМи вивчимо ситуацію і відповімо тут найближчим часом. Якщо маєте фото документів — можете надіслати їх сюди.").replace(/\\n/g, "\n") });
   }
 }
 
