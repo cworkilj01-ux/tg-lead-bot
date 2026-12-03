@@ -25,6 +25,7 @@ export default async (req) => {
       id: l.id, t: l.t, clickT: l.clickT || null, wT: l.wT || null, msgs: l.msgs || 0,
       user: l.user, status: l.status, note: l.note || "", direct: !!l.direct,
       g: l.g || "", ad: l.ad || "", cmp: l.cmp || "", device: l.device || "", app: l.app || "", sent: !!l.sent,
+      chT: l.chT || null, mgT: l.mgT || null,
     }))
     .sort((a, b) => b.t - a.t);
 

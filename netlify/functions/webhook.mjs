@@ -59,9 +59,14 @@ async function onStart(m, code, isAdm) {
   const user = who(m.from);
   const channel = env("CHANNEL_URL", "https://t.me/+0SrICBF64RIxZTIy");
   const manager = env("MANAGER_URL", "https://t.me/victor_oliynik");
+  // Кнопки ведуть через ваш домен, щоб CRM бачила натискання (TRACK_BUTTONS=0 — вимкнути)
+  const base = env("PUBLIC_BASE_URL").replace(/\/+$/, "");
+  const track = base && env("TRACK_BUTTONS", "1") !== "0";
+  const chLink = track ? `${base}/r/c/${m.from.id}` : channel;
+  const mgLink = track ? `${base}/r/m/${m.from.id}` : manager;
   const buttons = [];
-  if (channel) buttons.push([{ text: env("CHANNEL_BUTTON", "📢 Перейти в канал"), url: channel }]);
-  if (manager) buttons.push([{ text: env("MANAGER_BUTTON", "✍️ Написати менеджеру"), url: manager }]);
+  if (channel) buttons.push([{ text: env("CHANNEL_BUTTON", "📢 Перейти в канал"), url: chLink }]);
+  if (manager) buttons.push([{ text: env("MANAGER_BUTTON", "✍️ Написати менеджеру"), url: mgLink }]);
   await tg("sendMessage", {
     chat_id: m.chat.id,
     parse_mode: "HTML",
