@@ -57,22 +57,26 @@ async function onMessage(m) {
 // ---------- Клієнт натиснув Start ----------
 async function onStart(m, code, isAdm) {
   const user = who(m.from);
-  const channel = env("CHANNEL_URL");
+  const channel = env("CHANNEL_URL", "https://t.me/+0SrICBF64RIxZTIy");
+  const manager = env("MANAGER_URL", "https://t.me/victor_oliynik");
   const buttons = [];
-  if (env("MANAGER_URL")) buttons.push([{ text: "✍️ Написати юристу напряму", url: env("MANAGER_URL") }]);
-  if (channel) buttons.push([{ text: "📢 Відгуки та розбори — наш канал", url: channel }]);
+  if (channel) buttons.push([{ text: env("CHANNEL_BUTTON", "📢 Перейти в канал"), url: channel }]);
+  if (manager) buttons.push([{ text: env("MANAGER_BUTTON", "✍️ Написати менеджеру"), url: manager }]);
   await tg("sendMessage", {
     chat_id: m.chat.id,
+    parse_mode: "HTML",
+    disable_web_page_preview: true,
     text: env("WELCOME_TEXT",
       "Вітаємо, {name}! 👋\n\n" +
-      "Ви звернулися до юристів з військового права. Допомагаємо з відстрочкою, ВЛК, ТЦК, виплатами та правами військовослужбовців.\n\n" +
-      "✍️ Щоб ми швидше допомогли, напишіть одним повідомленням:\n" +
-      "1️⃣ Що сталося — коротко опишіть ситуацію\n" +
-      "2️⃣ Чи є документи: повістка, рішення ВЛК, довідки\n" +
-      "3️⃣ Ваше місто\n\n" +
-      "Юрист відповість вам тут особисто.\n\n" +
-      "🔒 Конфіденційно: ваше повідомлення бачить лише юрист.")
-      .replace(/\\n/g, "\n").replace("{name}", m.from.first_name || "друже"),
+      "Усе найважливіше ми публікуємо в нашому Telegram-каналі — вже <b>понад 7 000 підписників</b>:\n\n" +
+      "⚖️ розбори реальних справ: ТЦК, відстрочка, ВЛК, виїзд, СЗЧ\n" +
+      "✅ відгуки людей, яким ми вже допомогли\n" +
+      "📌 пам’ятки: що робити, якщо затримали або прийшла повістка\n" +
+      "🔔 зміни в законах — першими\n\n" +
+      "👇 <b>Натисніть «Перейти в канал» і подайте заявку</b> — схвалюємо швидко.\n\n" +
+      "Хочете розібрати свою ситуацію особисто? Натисніть <b>«Написати менеджеру»</b>.\n\n" +
+      "🔒 Конфіденційно.")
+      .replace(/\\n/g, "\n").replace("{name}", esc(m.from.first_name || "друже")),
     reply_markup: buttons.length ? { inline_keyboard: buttons } : undefined,
   });
   if (isAdm) {
@@ -140,7 +144,7 @@ async function onClientMessage(m) {
   }));
   if (first) {
     await tg("sendMessage", { chat_id: m.chat.id, text: env("THANKS_TEXT",
-      "Дякуємо! 🙏 Ваше звернення отримав юрист.\n\nМи вивчимо ситуацію і відповімо тут найближчим часом. Якщо маєте фото документів — можете надіслати їх сюди.").replace(/\\n/g, "\n") });
+      "Дякуємо! 🙏 Ваше повідомлення отримали.\n\nЩоб швидше отримати відповідь — напишіть нашому менеджеру: https://t.me/victor_oliynik\n\nА поки — підписуйтесь на наш канал, там розбори схожих ситуацій: https://t.me/+0SrICBF64RIxZTIy").replace(/\\n/g, "\n") });
   }
 }
 
