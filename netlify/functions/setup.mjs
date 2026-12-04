@@ -18,7 +18,7 @@ export default async (req) => {
     await tg("setWebhook", {
       url: base + "/telegram/webhook",
       secret_token: env("TELEGRAM_WEBHOOK_SECRET"),
-      allowed_updates: ["message"],
+      allowed_updates: ["message", "chat_join_request", "chat_member", "my_chat_member"],
     });
     await tg("setMyDescription", {
       description: env("BOT_DESCRIPTION",
@@ -42,6 +42,7 @@ export default async (req) => {
 <p><b>URL для оголошення:</b><br><code>${esc(base)}</code> (одразу відкриває бота)</p>
 <p><b>Посилання на бота:</b><br><a href="https://t.me/${esc(me.username)}">https://t.me/${esc(me.username)}</a></p>
 <p>Вебхук: <code>${esc(info.url)}</code>${info.last_error_message ? `<br>⚠️ Остання помилка: ${esc(info.last_error_message)}` : ""}</p>
+<p><b>Канал:</b> щоб CRM бачила, хто з лідів подав заявку в канал, додайте бота в канал адміністратором лише з правом «Запрошувати користувачів».</p>
 <p><b>CRM:</b> <a href="${esc(base)}/crm.html">${esc(base)}/crm.html</a> ${env("ADMIN_KEY") ? "" : "— ⚠️ додайте змінну ADMIN_KEY, щоб увімкнути CRM і сповіщення"}</p>
 <p><b>Сповіщення про лідів:</b> напишіть своєму боту <code>/start ${env("ADMIN_KEY") ? "ВАШ_ADMIN_KEY" : "…"}</code> — і він почне надсилати вам нових лідів та повідомлення клієнтів.</p>
 <p>Тестовий режим Meta (Test Events): <b>${env("META_TEST_EVENT_CODE") ? "увімкнено — після перевірки видаліть META_TEST_EVENT_CODE" : "вимкнено"}</b></p>`);

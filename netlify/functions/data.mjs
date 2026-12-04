@@ -25,6 +25,7 @@ export default async (req) => {
       id: l.id, t: l.t, clickT: l.clickT || null, wT: l.wT || null, msgs: l.msgs || 0,
       user: l.user, status: l.status, note: l.note || "", direct: !!l.direct,
       g: l.g || "", ad: l.ad || "", cmp: l.cmp || "", device: l.device || "", app: l.app || "", sent: !!l.sent,
+      chT: l.chT || null, mgT: l.mgT || null, reqT: l.reqT || null, jT: l.jT || null, left: !!l.left,
     }))
     .sort((a, b) => b.t - a.t);
 
@@ -59,7 +60,7 @@ export default async (req) => {
   });
 
   const cfg = (await getJSON("cfg")) || { admins: [] };
-  return json({ leads, visits, statuses: STATUSES, admins: cfg.admins.length });
+  return json({ leads, visits, statuses: STATUSES, admins: cfg.admins.length, channel: cfg.channel ? cfg.channel.title : null });
 };
 
 export const config = { path: "/api/data" };

@@ -21,9 +21,12 @@ export default async (req) => {
   }
 
   const m = u.message;
-  if (m?.chat?.type === "private" && m.from) {
-    try { await onMessage(m); } catch (e) { console.error(e); }
-  }
+  try {
+    if (m?.chat?.type === "private" && m.from) await onMessage(m);
+    else if (u.chat_join_request) await onJoinRequest(u.chat_join_request);
+    else if (u.chat_member) await onChatMember(u.chat_member);
+    else if (u.my_chat_member) await onBotInChannel(u.my_chat_member);
+  } catch (e) { console.error(e); }
   return new Response("ok");
 };
 
@@ -59,23 +62,33 @@ async function onStart(m, code, isAdm) {
   const user = who(m.from);
   const channel = env("CHANNEL_URL", "https://t.me/+0SrICBF64RIxZTIy");
   const manager = env("MANAGER_URL", "https://t.me/victor_oliynik");
+  // Кнопки ведуть напряму в Telegram. Перехід у канал CRM бачить через заявку на вступ (бот — адмін каналу).
+  const base = env("PUBLIC_BASE_URL").replace(/\/+$/, "");
+  const track = base && env("TRACK_BUTTONS", "0") === "1"; // за замовчуванням — прямі посилання, все всередині Telegram
+  const chLink = track ? `${base}/r/c/${m.from.id}` : channel;
+  const mgLink = track ? `${base}/r/m/${m.from.id}` : manager;
   const buttons = [];
-  if (channel) buttons.push([{ text: env("CHANNEL_BUTTON", "📢 Перейти в канал"), url: channel }]);
-  if (manager) buttons.push([{ text: env("MANAGER_BUTTON", "✍️ Написати менеджеру"), url: manager }]);
+  if (channel) buttons.push([{ text: env("CHANNEL_BUTTON", "📢 Канал + відгуки"), url: chLink }]);
+  if (manager) buttons.push([{ text: env("MANAGER_BUTTON", "💬 Зв’язатись з менеджером"), url: mgLink }]);
   await tg("sendMessage", {
     chat_id: m.chat.id,
     parse_mode: "HTML",
     disable_web_page_preview: true,
     text: env("WELCOME_TEXT",
-      "Вітаємо, {name}! 👋\n\n" +
-      "Усе найважливіше ми публікуємо в нашому Telegram-каналі — вже <b>понад 7 000 підписників</b>:\n\n" +
-      "⚖️ розбори реальних справ: ТЦК, відстрочка, ВЛК, виїзд, СЗЧ\n" +
-      "✅ відгуки людей, яким ми вже допомогли\n" +
-      "📌 пам’ятки: що робити, якщо затримали або прийшла повістка\n" +
-      "🔔 зміни в законах — першими\n\n" +
-      "👇 <b>Натисніть «Перейти в канал» і подайте заявку</b> — схвалюємо швидко.\n\n" +
-      "Хочете розібрати свою ситуацію особисто? Натисніть <b>«Написати менеджеру»</b>.\n\n" +
-      "🔒 Конфіденційно.")
+      "👋 <b>Вітаємо у нашому боті!</b>\n\n" +
+      "Ми допомагаємо вирішувати різноманітні питання та супроводжуємо у складних ситуаціях.\n\n" +
+      "🚨 <b>Потрібна термінова допомога?</b>\n\n" +
+      "Якщо вас або ваших близьких затримали представники ТЦК — негайно зв’яжіться з нашим менеджером.\n\n" +
+      "<b>Наші основні напрямки:</b>\n\n" +
+      "▪️ Бронювання\n" +
+      "▪️ Списання з військової служби на законних підставах\n" +
+      "▪️ Оформлення документів для виїзду за кордон\n" +
+      "▪️ Юридична допомога щодо зняття з розшуку\n" +
+      "▪️ Встановлення групи інвалідності за наявності медичних підстав\n" +
+      "▪️ Допомога з оформленням посвідчення водія\n" +
+      "▪️ Та багато інших послуг\n\n" +
+      "📩 Опишіть свою ситуацію менеджеру — ми розглянемо ваше питання та повідомимо, чим можемо допомогти.\n\n" +
+      "<i>Ми цінуємо ваш час і конфіденційність!</i>")
       .replace(/\\n/g, "\n").replace("{name}", esc(m.from.first_name || "друже")),
     reply_markup: buttons.length ? { inline_keyboard: buttons } : undefined,
   });
@@ -181,4 +194,41 @@ async function sendStats(chatId) {
           `Написали: ${c(t, (l) => l.wT)} · Клієнтів: ${c(t, (l) => l.status === "client")}\n\n` +
           `📈 <b>Усього</b>\nЛідів: ${leads.length} · Написали: ${c(leads, (l) => l.wT)} · Клієнтів: ${c(leads, (l) => l.status === "client")}`,
   });
+}
+
+// ---------- Канал: заявка на вступ / вступ (бот має бути адміном каналу з правом «Запрошувати користувачів») ----------
+async function onJoinRequest(r) {
+  const lead = await getJSON("l/" + r.from.id);
+  if (!lead) return; // не наш лід — ігноруємо
+  if (!lead.reqT) lead.reqT = Date.now();
+  await setJSON("l/" + r.from.id, lead);
+}
+
+async function onChatMember(x) {
+  const u = x.new_chat_member?.user;
+  if (!u || u.is_bot) return;
+  const lead = await getJSON("l/" + u.id);
+  if (!lead) return;
+  const was = x.old_chat_member?.status, now = x.new_chat_member?.status;
+  if (["member", "administrator"].includes(now) && ["left", "kicked", undefined].includes(was)) {
+    if (!lead.jT) lead.jT = Date.now();
+    lead.left = false;
+  } else if (["left", "kicked"].includes(now)) {
+    lead.left = true;
+  } else return;
+  await setJSON("l/" + u.id, lead);
+}
+
+async function onBotInChannel(x) {
+  if (x.chat?.type !== "channel") return;
+  const cfg = await getCfg();
+  const st = x.new_chat_member?.status;
+  if (st === "administrator") {
+    cfg.channel = { id: x.chat.id, title: x.chat.title || "" };
+    await saveCfg(cfg);
+    await notifyAdmins(`✅ Бот підключений до каналу «${esc(x.chat.title || "")}». CRM рахуватиме заявки лідів у канал.` +
+      (x.new_chat_member.can_invite_users ? "" : "\n\n⚠️ Увімкніть боту право «Запрошувати користувачів», інакше заявки не видно."));
+  } else if (["left", "kicked", "member", "restricted"].includes(st)) {
+    cfg.channel = null; await saveCfg(cfg);
+  }
 }
