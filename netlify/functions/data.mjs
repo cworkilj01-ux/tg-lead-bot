@@ -1,5 +1,5 @@
 // Дані для CRM (/crm.html): GET — ліди і переходи, POST — змінити статус / нотатку.
-import { store, getJSON, setJSON, isAdminReq, STATUSES, kyivDate } from "../lib/lib.mjs";
+import { store, getJSON, setJSON, isAdminReq, STATUSES, kyivDate, sendLeadCard, loadLeads } from "../lib/lib.mjs";
 
 const json = (d, s = 200) => new Response(JSON.stringify(d), { status: s, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
 
@@ -9,8 +9,12 @@ export default async (req) => {
   if (req.method === "POST") {
     let b = {};
     try { b = await req.json(); } catch {}
-    const lead = b.id ? await getJSON("l/" + b.id) : null;
+    const lead = b.id ? (await loadLeads()).find((l) => String(l.id) === String(b.id)) : null;
     if (!lead) return json({ error: "Не знайдено" }, 404);
+    if (b.action === "card") {
+      await sendLeadCard(lead);
+      return json({ ok: true });
+    }
     if (b.status && STATUSES[b.status]) lead.status = b.status;
     if (typeof b.note === "string") lead.note = b.note.slice(0, 500);
     await setJSON("l/" + lead.id, lead);
@@ -18,16 +22,15 @@ export default async (req) => {
   }
 
   // Ліди
-  const { blobs } = await store().list({ prefix: "l/" });
-  const leads = (await Promise.all(blobs.map((b) => getJSON(b.key))))
-    .filter(Boolean)
+  const leads = (await loadLeads())
     .map((l) => ({
       id: l.id, t: l.t, clickT: l.clickT || null, wT: l.wT || null, msgs: l.msgs || 0,
       user: l.user, status: l.status, note: l.note || "", direct: !!l.direct,
       g: l.g || "", ad: l.ad || "", cmp: l.cmp || "", device: l.device || "", app: l.app || "", sent: !!l.sent,
+      aT: l.aT || null, aN: l.aN || 0,
       chT: l.chT || null, mgT: l.mgT || null, reqT: l.reqT || null, jT: l.jT || null, left: !!l.left,
     }))
-    .sort((a, b) => b.t - a.t);
+    .sort((a, b) => (b.t || 0) - (a.t || 0));
 
   // Переходи з реклами: ключі v/ДАТА/ГРУПА/ПРИСТРІЙ/код
   const url = new URL(req.url);

@@ -4,7 +4,7 @@
 // Також: сповіщення адмінам про нових лідів, пересилання повідомлень клієнтів і відповіді на них.
 import {
   getJSON, setJSON, tg, sendLead, env, getCfg, saveCfg, device, app,
-  notifyAdmins, userLink, sourceText, fmtTime, esc, store,
+  notifyAdmins, userLink, sourceText, fmtTime, esc, store, sendLeadCard, loadLeads,
 } from "../lib/lib.mjs";
 
 export default async (req) => {
@@ -122,10 +122,16 @@ async function onStart(m, code, isAdm) {
   await setJSON(key, lead);
 
   if (isNew) {
-    await notifyAdmins(
+    // Сповіщення адмінам. На нього можна натиснути «Відповісти» — і повідомлення піде ліду в бот.
+    const text =
       `🆕 <b>Новий лід</b> — натиснув «Почати»\n\n👤 ${userLink(user)}\n📣 ${esc(sourceText(lead))}\n` +
-      (lead.clickT ? `🕒 Перехід: ${fmtTime(lead.clickT)} → Start: ${fmtTime(lead.t)}` : `🕒 ${fmtTime(lead.t)}`)
-    );
+      (lead.clickT ? `🕒 Перехід: ${fmtTime(lead.clickT)} → Start: ${fmtTime(lead.t)}` : `🕒 ${fmtTime(lead.t)}`) +
+      `\n\n<i>Щоб написати клієнту першим — натисніть «Відповісти» на цьому повідомленні.</i>`;
+    const cfg = await getCfg();
+    await Promise.allSettled(cfg.admins.map(async (adminId) => {
+      const sent = await tg("sendMessage", { chat_id: adminId, text, parse_mode: "HTML", disable_web_page_preview: true });
+      await setJSON(`f/${adminId}/${sent.message_id}`, { userId: user.id });
+    }));
   }
 }
 
@@ -170,14 +176,32 @@ async function onAdminMessage(m, text) {
       try {
         await tg("copyMessage", { chat_id: map.userId, from_chat_id: m.chat.id, message_id: m.message_id });
         await tg("sendMessage", { chat_id: m.chat.id, text: "✅ Надіслано клієнту", reply_to_message_id: m.message_id });
+        const lead = await getJSON("l/" + map.userId);
+        if (lead) { if (!lead.aT) lead.aT = Date.now(); lead.aN = (lead.aN || 0) + 1; await setJSON("l/" + map.userId, lead); }
       } catch (e) {
-        await tg("sendMessage", { chat_id: m.chat.id, text: "⚠️ Не вдалося надіслати: " + e.message });
+        const blocked = /blocked|deactivated|chat not found/i.test(e.message);
+        await tg("sendMessage", { chat_id: m.chat.id, text: blocked ? "⚠️ Клієнт заблокував бота або видалив акаунт — повідомлення не доставлено." : "⚠️ Не вдалося надіслати: " + e.message });
       }
       return;
     }
   }
   if (text === "/stats") return sendStats(m.chat.id);
-  return tg("sendMessage", { chat_id: m.chat.id, text: "Щоб відповісти клієнту — натисніть «Відповісти» на його повідомленні.\n/stats — статистика" });
+  if (text.startsWith("/leads")) return sendLeadsList(m.chat.id, text);
+  return tg("sendMessage", { chat_id: m.chat.id, text:
+    "Щоб відповісти клієнту — натисніть «Відповісти» на його повідомленні або на картці ліда.\n\n" +
+    "/leads — картки останніх 10 лідів, яким ви ще не писали\n/leads 30 — останні 30\n/leads all — усі останні 30, включно з тими, кому вже писали\n/stats — статистика" });
+}
+
+async function sendLeadsList(chatId, text) {
+  const arg = (text.split(/\s+/)[1] || "").toLowerCase();
+  const all = arg === "all";
+  const n = Math.min(parseInt(arg, 10) || (all ? 30 : 10), 30);
+  let leads = (await loadLeads()).sort((a, b) => (b.t || 0) - (a.t || 0));
+  if (!all) leads = leads.filter((l) => !l.aT && l.status !== "client" && l.status !== "lost");
+  leads = leads.slice(0, n).reverse();
+  if (!leads.length) return tg("sendMessage", { chat_id: chatId, text: "Немає лідів, яким ви ще не писали. Спробуйте /leads all" });
+  await tg("sendMessage", { chat_id: chatId, text: `Надсилаю ${leads.length} карток — відповідайте на потрібну:` });
+  for (const l of leads) await sendLeadCard(l, [chatId]);
 }
 
 async function sendStats(chatId) {

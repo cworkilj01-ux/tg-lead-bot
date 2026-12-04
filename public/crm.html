@@ -177,9 +177,9 @@
         '<td data-l="Пристрій">'+(l.device?esc(l.device+' · '+l.app):'—')+'</td>'+
         '<td data-l="Джерело">'+srcTxt+'</td>'+
         '<td data-l="Людина">'+u+'</td>'+
-        '<td data-l="Дії">'+([(l.reqT||l.jT)?'<div class="ok">📢 заявка в канал · '+fmt(l.reqT||l.jT)+(l.left?' <span class="no">(вийшов)</span>':'')+'</div>':(l.chT?'<div class="ok">📢 канал · '+fmt(l.chT)+'</div>':''), l.mgT?'<div class="ok">✍️ менеджер · '+fmt(l.mgT)+'</div>':'', l.wT?'<div>💬 боту · '+fmt(l.wT)+(l.msgs>1?' ('+l.msgs+')':'')+'</div>':''].join('')||'<span class="unk">ще нічого</span>')+'</td>'+
+        '<td data-l="Дії">'+([(l.reqT||l.jT)?'<div class="ok">📢 заявка в канал · '+fmt(l.reqT||l.jT)+(l.left?' <span class="no">(вийшов)</span>':'')+'</div>':(l.chT?'<div class="ok">📢 канал · '+fmt(l.chT)+'</div>':''), l.mgT?'<div class="ok">✍️ менеджер · '+fmt(l.mgT)+'</div>':'', l.wT?'<div>💬 боту · '+fmt(l.wT)+(l.msgs>1?' ('+l.msgs+')':'')+'</div>':'', l.aT?'<div class="src">↩️ ви написали · '+fmt(l.aT)+(l.aN>1?' ('+l.aN+')':'')+'</div>':''].join('')||'<span class="unk">ще нічого</span>')+'</td>'+
         '<td data-l="Статус"><span class="badge s-'+l.status+'">'+esc(DATA.statuses[l.status]||l.status)+'</span><br><select data-id="'+l.id+'" class="stSel">'+opts+'</select></td>'+
-        '<td data-l="Нотатка"><input data-id="'+l.id+'" class="noteIn" value="'+esc(l.note)+'" placeholder="Що хоче, домовленості…"></td></tr>';
+        '<td data-l="Нотатка"><input data-id="'+l.id+'" class="noteIn" value="'+esc(l.note)+'" placeholder="Що хоче, домовленості…"><button class="b cardBtn" data-id="'+l.id+'" style="margin-top:6px;padding:5px 10px;font-size:13px">✍️ Написати в боті</button></td></tr>';
     }).join('');
   }
 
@@ -188,6 +188,13 @@
     fetch('/api/data?key='+encodeURIComponent(KEY),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(patch)})
       .then(function(){ DATA.leads.forEach(function(l){ if(String(l.id)===String(id)) for(var k in patch) if(k!=='id') l[k]=patch[k]; }); render(); });
   }
+  $('rows').addEventListener('click',function(e){
+    var t=e.target; if(!t.classList.contains('cardBtn')) return;
+    t.disabled=true; t.textContent='Надсилаю…';
+    fetch('/api/data?key='+encodeURIComponent(KEY),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:t.dataset.id,action:'card'})})
+      .then(function(r){ t.textContent = r.ok ? '✅ Картка в боті — натисніть «Відповісти»' : '⚠️ Помилка'; })
+      .catch(function(){ t.textContent='⚠️ Помилка'; });
+  });
   $('rows').addEventListener('change',function(e){
     var t=e.target;
     if (t.classList.contains('stSel')) save(t.dataset.id,{status:t.value});

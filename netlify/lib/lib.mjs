@@ -107,7 +107,7 @@ export function fmtTime(ts) {
   return new Date(ts).toLocaleString("uk-UA", { timeZone: "Europe/Kiev", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 }
 export function userLink(u) {
-  const name = esc(u?.name || "Без імені");
+  const name = esc(u?.name || ("Клієнт id " + (u?.id || "?")));
   return u?.username ? `<a href="https://t.me/${esc(u.username)}">${name}</a> (@${esc(u.username)})` : `<a href="tg://user?id=${u?.id}">${name}</a>`;
 }
 export function sourceText(l) {
@@ -123,4 +123,35 @@ export async function notifyAdmins(text) {
   const cfg = await getCfg();
   await Promise.allSettled(cfg.admins.map((id) =>
     tg("sendMessage", { chat_id: id, text, parse_mode: "HTML", disable_web_page_preview: true })));
+}
+
+// Надсилає адмінам «картку» ліда, на яку можна відповісти — відповідь піде ліду в бот
+export async function sendLeadCard(lead, adminIds) {
+  const cfg = await getCfg();
+  const ids = adminIds || cfg.admins;
+  const text =
+    `✍️ <b>Лід</b> · ${fmtTime(lead.t)}\n\n👤 ${userLink(lead.user)}\n📣 ${esc(sourceText(lead))}` +
+    (lead.aT ? `\n↩️ Ви вже писали: ${fmtTime(lead.aT)}` : "") +
+    (lead.wT ? `\n💬 Клієнт писав: ${fmtTime(lead.wT)}` : "") +
+    (lead.note ? `\n📝 ${esc(lead.note)}` : "") +
+    `\n\n<i>Натисніть «Відповісти» на цьому повідомленні й напишіть текст — він піде клієнту в бот.</i>`;
+  await Promise.allSettled(ids.map(async (adminId) => {
+    const sent = await tg("sendMessage", { chat_id: adminId, text, parse_mode: "HTML", disable_web_page_preview: true });
+    await setJSON(`f/${adminId}/${sent.message_id}`, { userId: lead.id });
+  }));
+}
+
+// Усі ліди. Найперші ліди (до появи CRM) зберігались без імені та id — відновлюємо id з ключа.
+export async function loadLeads() {
+  const { blobs } = await store().list({ prefix: "l/" });
+  const list = await Promise.all(blobs.map(async (b) => {
+    const l = await getJSON(b.key);
+    if (!l) return null;
+    const uid = Number(b.key.slice(2));
+    if (!l.id) l.id = uid;
+    if (!l.user) l.user = { id: uid, username: "", name: "" };
+    if (!l.status) l.status = "started";
+    return l;
+  }));
+  return list.filter(Boolean);
 }
