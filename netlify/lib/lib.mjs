@@ -155,3 +155,15 @@ export async function loadLeads() {
   }));
   return list.filter(Boolean);
 }
+
+// Кнопки «Канал» і «Менеджер» (канал — першим, як головна дія)
+export function channelButtons(chLink, mgLink) {
+  const channel = chLink ?? env("CHANNEL_URL", "https://t.me/+0SrICBF64RIxZTIy");
+  const manager = mgLink ?? env("MANAGER_URL", "https://t.me/victor_oliynik");
+  const b = [];
+  if (channel) b.push([{ text: env("CHANNEL_BUTTON", "📢 Перейти в канал (відгуки клієнтів)"), url: channel }]);
+  if (manager) b.push([{ text: env("MANAGER_BUTTON", "💬 Зв’язатись з менеджером"), url: manager }]);
+  return b;
+}
+// Лід уже в каналі (подав заявку або вступив і не вийшов)
+export const inChannel = (l) => !!((l.reqT || l.jT || l.chT) && !l.left);

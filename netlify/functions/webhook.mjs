@@ -5,7 +5,9 @@
 import {
   getJSON, setJSON, tg, sendLead, env, getCfg, saveCfg, device, app,
   notifyAdmins, userLink, sourceText, fmtTime, esc, store, sendLeadCard, loadLeads,
+  kyivDate, channelButtons, inChannel,
 } from "../lib/lib.mjs";
+import { kickBroadcast, recipients } from "../lib/bcast.mjs";
 
 export default async (req) => {
   if (req.headers.get("x-telegram-bot-api-secret-token") !== env("TELEGRAM_WEBHOOK_SECRET")) {
@@ -23,6 +25,7 @@ export default async (req) => {
   const m = u.message;
   try {
     if (m?.chat?.type === "private" && m.from) await onMessage(m);
+    else if (u.callback_query) await onCallback(u.callback_query, req);
     else if (u.chat_join_request) await onJoinRequest(u.chat_join_request);
     else if (u.chat_member) await onChatMember(u.chat_member);
     else if (u.my_chat_member) await onBotInChannel(u.my_chat_member);
@@ -45,9 +48,9 @@ async function onMessage(m) {
     if (env("ADMIN_KEY") && payload === env("ADMIN_KEY")) {
       if (!isAdm) { cfg.admins.push(m.chat.id); await saveCfg(cfg); }
       return tg("sendMessage", {
-        chat_id: m.chat.id, parse_mode: "HTML",
+        chat_id: m.chat.id, parse_mode: "HTML", reply_markup: ADMIN_MENU,
         text: "✅ Ви адміністратор CRM.\n\nСюди приходитимуть нові ліди та повідомлення клієнтів.\n" +
-              "Щоб відповісти клієнту — натисніть <b>«Відповісти»</b> на його повідомленні.\n\n/stats — статистика",
+              "Щоб відповісти клієнту — натисніть <b>«Відповісти»</b> на його повідомленні.\n\nМеню — кнопки внизу 👇",
       });
     }
     return onStart(m, payload, isAdm);
@@ -67,9 +70,7 @@ async function onStart(m, code, isAdm) {
   const track = base && env("TRACK_BUTTONS", "0") === "1"; // за замовчуванням — прямі посилання, все всередині Telegram
   const chLink = track ? `${base}/r/c/${m.from.id}` : channel;
   const mgLink = track ? `${base}/r/m/${m.from.id}` : manager;
-  const buttons = [];
-  if (channel) buttons.push([{ text: env("CHANNEL_BUTTON", "📢 Канал + відгуки"), url: chLink }]);
-  if (manager) buttons.push([{ text: env("MANAGER_BUTTON", "💬 Зв’язатись з менеджером"), url: mgLink }]);
+  const buttons = channelButtons(chLink, mgLink);
   await tg("sendMessage", {
     chat_id: m.chat.id,
     parse_mode: "HTML",
@@ -89,7 +90,7 @@ async function onStart(m, code, isAdm) {
       "▪️ Та багато інших послуг\n\n" +
       "📩 Опишіть свою ситуацію менеджеру — ми розглянемо ваше питання та повідомимо, чим можемо допомогти.\n\n" +
       "<i>Ми цінуємо ваш час і конфіденційність!</i>")
-      .replace(/\\n/g, "\n").replace("{name}", esc(m.from.first_name || "друже")),
+      .replace(/\\n/g, "\n").replace("{name}", esc(m.from.first_name || "друже")) + channelPromo(),
     reply_markup: buttons.length ? { inline_keyboard: buttons } : undefined,
   });
   if (isAdm) {
@@ -142,6 +143,10 @@ async function onClientMessage(m) {
   let lead = await getJSON(key);
   if (!lead) lead = { id: user.id, t: Date.now(), user, status: "started", note: "", sent: false, tries: 0, direct: true };
   const first = !lead.wT;
+  const cfg0 = await getCfg();
+  // Нагадування про канал: якщо лід ще не в каналі (видно, коли бот — адмін каналу), не частіше ніж раз на добу
+  const nudge = !first && cfg0.channel && !inChannel(lead) && Date.now() - (lead.nudgeT || lead.wT || 0) > 864e5;
+  if (first || nudge) lead.nudgeT = Date.now();
   if (!lead.wT) lead.wT = Date.now();
   if (lead.status === "started") lead.status = "wrote";
   lead.msgs = (lead.msgs || 0) + 1;
@@ -161,9 +166,18 @@ async function onClientMessage(m) {
       await setJSON(`f/${adminId}/${c.message_id}`, { userId: user.id });
     }
   }));
+  const buttons = channelButtons();
   if (first) {
-    await tg("sendMessage", { chat_id: m.chat.id, text: env("THANKS_TEXT",
-      "Дякуємо! 🙏 Ваше повідомлення отримали.\n\nЩоб швидше отримати відповідь — напишіть нашому менеджеру: https://t.me/victor_oliynik\n\nА поки — підписуйтесь на наш канал, там розбори схожих ситуацій: https://t.me/+0SrICBF64RIxZTIy").replace(/\\n/g, "\n") });
+    await tg("sendMessage", { chat_id: m.chat.id, parse_mode: "HTML", disable_web_page_preview: true,
+      reply_markup: { inline_keyboard: buttons },
+      text: env("THANKS_TEXT",
+        "Дякуємо! 🙏 Ваше повідомлення отримали — менеджер відповість найближчим часом.\n\n" +
+        "📢 <b>Поки чекаєте — перейдіть у наш канал.</b> Там відгуки клієнтів і розбори схожих ситуацій — " +
+        "можливо, відповідь на ваше питання вже є.\n\n" +
+        "⚡ Потрібно терміново? Напишіть менеджеру напряму — кнопка нижче.").replace(/\\n/g, "\n") });
+  } else if (nudge) {
+    await tg("sendMessage", { chat_id: m.chat.id, parse_mode: "HTML", reply_markup: { inline_keyboard: buttons.slice(0, 1) },
+      text: env("NUDGE_TEXT", "📢 Ви ще не в нашому каналі! Там відгуки клієнтів, свіжі новини та розбори ситуацій — підпишіться, щоб нічого не пропустити 👇").replace(/\\n/g, "\n") });
   }
 }
 
@@ -185,11 +199,132 @@ async function onAdminMessage(m, text) {
       return;
     }
   }
-  if (text === "/stats") return sendStats(m.chat.id);
+  const st = await getJSON("st/" + m.chat.id);
+  if (text === "/cancel" || text === BTN.cancel) {
+    await setJSON("st/" + m.chat.id, {});
+    return tg("sendMessage", { chat_id: m.chat.id, text: "Скасовано.", reply_markup: ADMIN_MENU });
+  }
+  if (text === "/stats" || text === BTN.stats) return sendStats(m.chat.id);
+  if (text === BTN.leads || text === "/list") return sendLeadsCompact(m.chat.id, 0, "");
+  if (text === BTN.bcast || text === "/broadcast") return startBroadcast(m.chat.id);
   if (text.startsWith("/leads")) return sendLeadsList(m.chat.id, text);
-  return tg("sendMessage", { chat_id: m.chat.id, text:
-    "Щоб відповісти клієнту — натисніть «Відповісти» на його повідомленні або на картці ліда.\n\n" +
-    "/leads — картки останніх 10 лідів, яким ви ще не писали\n/leads 30 — останні 30\n/leads all — усі останні 30, включно з тими, кому вже писали\n/stats — статистика" });
+  if (st?.mode === "bcast" && Date.now() - st.t < 3600e3 && !text.startsWith("/")) return broadcastDraft(m);
+  return tg("sendMessage", { chat_id: m.chat.id, reply_markup: ADMIN_MENU, text:
+    "Меню — кнопки внизу 👇\n\n" +
+    "📊 Статистика — переходи, ліди, канал\n👥 Ліди — список з никами\n📣 Розсилка — повідомлення всім лідам\n\n" +
+    "Щоб відповісти клієнту — натисніть «Відповісти» на його повідомленні або на картці ліда.\n" +
+    "/leads — картки 10 лідів, яким ви ще не писали (/leads 30, /leads all)" });
+}
+
+// ---------- Меню адміна ----------
+const BTN = { stats: "📊 Статистика", leads: "👥 Ліди", bcast: "📣 Розсилка", cancel: "❌ Скасувати" };
+const ADMIN_MENU = { keyboard: [[{ text: BTN.stats }, { text: BTN.leads }], [{ text: BTN.bcast }]], resize_keyboard: true, is_persistent: true };
+
+const PAGE = 25;
+async function sendLeadsCompact(chatId, off, filter, editMsgId) {
+  const cfg = await getCfg();
+  let all = (await loadLeads()).filter((l) => !cfg.admins.includes(l.id)).sort((a, b) => (b.t || 0) - (a.t || 0));
+  if (filter === "nc") all = all.filter((l) => !inChannel(l));
+  const page = all.slice(off, off + PAGE);
+  const mark = (l) => (inChannel(l) ? "📢" : "") + (l.wT ? "💬" : "") + (l.status === "client" ? "⭐" : "") + (l.blocked ? "🚫" : "");
+  const nick = (l) => l.user?.username ? "@" + esc(l.user.username) : `<a href="tg://user?id=${l.id}">${esc(l.user?.name || "id " + l.id)}</a>`;
+  const lines = page.map((l, i) =>
+    `${off + i + 1}. ${nick(l)}${l.user?.username && l.user?.name ? " · " + esc(l.user.name) : ""} — ${fmtTime(l.t)} ${mark(l)}`);
+  const title = filter === "nc" ? "👥 <b>Ліди, яких ще немає в каналі</b>" : "👥 <b>Ліди</b>";
+  const text = `${title}: ${all.length}\n` + (cfg.channel ? "" : "<i>(бот не доданий у канал — 📢 не відстежується)</i>\n") + "\n" +
+    (lines.join("\n") || "Поки порожньо") +
+    "\n\n📢 у каналі · 💬 писав боту · ⭐ клієнт · 🚫 заблокував бота";
+  const nav = [];
+  if (off > 0) nav.push({ text: "⬅️ Новіші", callback_data: `ll:${Math.max(0, off - PAGE)}:${filter}` });
+  if (off + PAGE < all.length) nav.push({ text: "Старіші ➡️", callback_data: `ll:${off + PAGE}:${filter}` });
+  const kb = [nav, [filter === "nc" ? { text: "Показати всіх", callback_data: "ll:0:" } : { text: "Лише не в каналі", callback_data: "ll:0:nc" }]].filter((r) => r.length);
+  const params = { chat_id: chatId, text, parse_mode: "HTML", disable_web_page_preview: true, reply_markup: { inline_keyboard: kb } };
+  if (editMsgId) return tg("editMessageText", { ...params, message_id: editMsgId }).catch(() => {});
+  return tg("sendMessage", params);
+}
+
+// ---------- Розсилка ----------
+async function startBroadcast(chatId) {
+  const job = await getJSON("bc/job");
+  if (job && !job.done) {
+    const stale = Date.now() - (job.lockT || 0) > 60e3;
+    return tg("sendMessage", { chat_id: chatId,
+      text: `⏳ Зараз іде розсилка: ${job.i} з ${job.ids.length} (✅ ${job.ok}, ⚠️ ${job.fail}).` + (stale ? "\n\nСхоже, вона зупинилась — натисніть «Продовжити»." : ""),
+      reply_markup: { inline_keyboard: [[...(stale ? [{ text: "▶️ Продовжити", callback_data: "bc:resume" }] : []), { text: "⛔ Зупинити", callback_data: "bc:stop" }]] } });
+  }
+  await setJSON("st/" + chatId, { mode: "bcast", t: Date.now() });
+  return tg("sendMessage", { chat_id: chatId, parse_mode: "HTML",
+    reply_markup: { keyboard: [[{ text: BTN.cancel }]], resize_keyboard: true },
+    text: "📣 <b>Розсилка всім лідам</b>\n\nНадішліть сюди повідомлення, яке треба розіслати: текст, фото або відео з підписом.\n" +
+          "Перед відправкою я покажу, як воно виглядатиме, і попрошу підтвердження." });
+}
+
+async function broadcastDraft(m) {
+  const chatId = m.chat.id;
+  const draft = { from: chatId, msg: m.message_id, btn: true, t: Date.now() };
+  await setJSON("bc/draft/" + chatId, draft);
+  await setJSON("st/" + chatId, {});
+  await tg("sendMessage", { chat_id: chatId, text: "👀 Так лід побачить повідомлення:", reply_markup: ADMIN_MENU });
+  return sendDraftPreview(chatId, draft);
+}
+
+async function sendDraftPreview(chatId, draft) {
+  const cfg = await getCfg();
+  const all = await recipients("all"), nc = cfg.channel ? await recipients("nc") : null;
+  await tg("copyMessage", { chat_id: chatId, from_chat_id: draft.from, message_id: draft.msg,
+    reply_markup: draft.btn ? { inline_keyboard: channelButtons().slice(0, 1) } : undefined });
+  const kb = [[{ text: `✅ Надіслати всім (${all.length})`, callback_data: "bc:go:all" }]];
+  if (nc) kb.push([{ text: `✅ Лише тим, хто не в каналі (${nc.length})`, callback_data: "bc:go:nc" }]);
+  kb.push([{ text: draft.btn ? "Кнопка «Канал» під повідомленням: ✅ є" : "Кнопка «Канал» під повідомленням: ❌ немає", callback_data: "bc:btn" }]);
+  kb.push([{ text: "❌ Скасувати", callback_data: "bc:cancel" }]);
+  return tg("sendMessage", { chat_id: chatId, text: "Кому надіслати?", reply_markup: { inline_keyboard: kb } });
+}
+
+async function onCallback(q, req) {
+  const chatId = q.message?.chat?.id, data = q.data || "";
+  const cfg = await getCfg();
+  await tg("answerCallbackQuery", { callback_query_id: q.id }).catch(() => {});
+  if (!cfg.admins.includes(chatId)) return;
+  if (data.startsWith("ll:")) {
+    const [, off, f] = data.split(":");
+    return sendLeadsCompact(chatId, parseInt(off, 10) || 0, f || "", q.message.message_id);
+  }
+  if (data === "bc:cancel") {
+    await setJSON("bc/draft/" + chatId, {});
+    return tg("editMessageText", { chat_id: chatId, message_id: q.message.message_id, text: "Розсилку скасовано." }).catch(() => {});
+  }
+  if (data === "bc:btn") {
+    const d = await getJSON("bc/draft/" + chatId);
+    if (!d?.msg) return;
+    d.btn = !d.btn; await setJSON("bc/draft/" + chatId, d);
+    await tg("deleteMessage", { chat_id: chatId, message_id: q.message.message_id }).catch(() => {});
+    return sendDraftPreview(chatId, d);
+  }
+  if (data.startsWith("bc:go:")) {
+    const d = await getJSON("bc/draft/" + chatId);
+    if (!d?.msg) return tg("sendMessage", { chat_id: chatId, text: "Чернетку не знайдено — натисніть «📣 Розсилка» ще раз." });
+    const job = await getJSON("bc/job");
+    if (job && !job.done) return tg("sendMessage", { chat_id: chatId, text: "⏳ Попередня розсилка ще йде. Дочекайтесь її завершення." });
+    const ids = (await recipients(data.endsWith("nc") ? "nc" : "all")).map((l) => l.id);
+    await setJSON("bc/job", { admin: chatId, from: d.from, msg: d.msg, btn: d.btn, ids, i: 0, ok: 0, fail: 0, blocked: 0, t: Date.now(), lockT: 0 });
+    await setJSON("bc/draft/" + chatId, {});
+    await tg("editMessageText", { chat_id: chatId, message_id: q.message.message_id, text: `🚀 Розсилка запущена: ${ids.length} отримувачів. Повідомлю, коли завершиться.` }).catch(() => {});
+    return kickBroadcast(req);
+  }
+  if (data === "bc:resume") { await kickBroadcast(req, true); return tg("sendMessage", { chat_id: chatId, text: "▶️ Продовжую розсилку." }); }
+  if (data === "bc:stop") {
+    const job = await getJSON("bc/job");
+    if (job && !job.done) { job.done = true; job.stopped = true; await setJSON("bc/job", job); }
+    return tg("sendMessage", { chat_id: chatId, text: `⛔ Розсилку зупинено: надіслано ${job?.ok || 0} з ${job?.ids?.length || 0}.` });
+  }
+}
+
+function channelPromo() {
+  const t = env("CHANNEL_PROMO",
+    "\n\n━━━━━━━━━━━━\n📢 <b>Обов’язково зайдіть у наш канал!</b>\n" +
+    "Там реальні відгуки клієнтів, розбори схожих ситуацій і відповіді на часті питання — багато хто знаходить рішення вже там.\n\n" +
+    "👇 Натисніть <b>«Перейти в канал»</b>");
+  return t === "0" ? "" : t.replace(/\\n/g, "\n");
 }
 
 async function sendLeadsList(chatId, text) {
@@ -205,23 +340,35 @@ async function sendLeadsList(chatId, text) {
 }
 
 async function sendStats(chatId) {
-  const { blobs } = await store().list({ prefix: "l/" });
-  const leads = (await Promise.all(blobs.map((b) => getJSON(b.key)))).filter(Boolean);
-  const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Kiev" });
-  const isToday = (ts) => ts && new Date(ts).toLocaleDateString("sv-SE", { timeZone: "Europe/Kiev" }) === today;
-  const { blobs: v } = await store().list({ prefix: "v/" + today + "/" });
-  const t = leads.filter((l) => isToday(l.t));
+  const cfg = await getCfg();
+  const leads = (await loadLeads()).filter((l) => !cfg.admins.includes(l.id));
+  const day = (n) => kyivDate(Date.now() - n * 864e5);
+  const periods = [["Сьогодні", [day(0)]], ["Вчора", [day(1)]], ["7 днів", [0, 1, 2, 3, 4, 5, 6].map(day)]];
   const c = (a, f) => a.filter(f).length;
-  return tg("sendMessage", {
-    chat_id: chatId, parse_mode: "HTML",
-    text: `📊 <b>Сьогодні</b>\nПереходів з реклами: ${v.length}\nЛідів (Start): ${t.length}\n` +
-          `Написали: ${c(t, (l) => l.wT)} · Клієнтів: ${c(t, (l) => l.status === "client")}\n\n` +
-          `📈 <b>Усього</b>\nЛідів: ${leads.length} · Написали: ${c(leads, (l) => l.wT)} · Клієнтів: ${c(leads, (l) => l.status === "client")}`,
-  });
+  const pct = (a, b) => (b ? Math.round((a / b) * 100) + "%" : "—");
+  let text = "📊 <b>Статистика</b>\n";
+  for (const [name, days] of periods) {
+    const set = new Set(days);
+    const counts = await Promise.all(days.map(async (d) => (await store().list({ prefix: "v/" + d + "/" })).blobs.length));
+    const v = counts.reduce((a, b) => a + b, 0);
+    const L = leads.filter((l) => l.t && set.has(kyivDate(l.t)));
+    const ch = c(L, inChannel);
+    text += `\n<b>${name}</b>\nПереходів: ${v} → Лідів: ${L.length} (${pct(L.length, v)})\n` +
+            `📢 У канал: ${ch} (${pct(ch, L.length)}) · 💬 Написали: ${c(L, (l) => l.wT)} · ⭐ Клієнтів: ${c(L, (l) => l.status === "client")}\n`;
+  }
+  const ch = c(leads, inChannel);
+  text += `\n<b>Усього</b>\nЛідів: ${leads.length} · 📢 У каналі: ${ch} (${pct(ch, leads.length)}) · 💬 Написали: ${c(leads, (l) => l.wT)} · ⭐ Клієнтів: ${c(leads, (l) => l.status === "client")}` +
+          (c(leads, (l) => l.blocked) ? `\n🚫 Заблокували бота: ${c(leads, (l) => l.blocked)}` : "") +
+          (cfg.channel ? "" : "\n\n⚠️ Бот не доданий у канал адміністратором — «У канал» не рахується.");
+  return tg("sendMessage", { chat_id: chatId, text, parse_mode: "HTML", reply_markup: ADMIN_MENU });
 }
 
 // ---------- Канал: заявка на вступ / вступ (бот має бути адміном каналу з правом «Запрошувати користувачів») ----------
 async function onJoinRequest(r) {
+  // Автоматично схвалюємо заявки в канал, щоб людина не чекала (AUTO_APPROVE=0 — вимкнути)
+  if (env("AUTO_APPROVE", "1") === "1") {
+    await tg("approveChatJoinRequest", { chat_id: r.chat.id, user_id: r.from.id }).catch((e) => console.error(e));
+  }
   const lead = await getJSON("l/" + r.from.id);
   if (!lead) return; // не наш лід — ігноруємо
   if (!lead.reqT) lead.reqT = Date.now();

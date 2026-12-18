@@ -18,7 +18,7 @@ export default async (req) => {
     await tg("setWebhook", {
       url: base + "/telegram/webhook",
       secret_token: env("TELEGRAM_WEBHOOK_SECRET"),
-      allowed_updates: ["message", "chat_join_request", "chat_member", "my_chat_member"],
+      allowed_updates: ["message", "callback_query", "chat_join_request", "chat_member", "my_chat_member"],
     });
     await tg("setMyDescription", {
       description: env("BOT_DESCRIPTION",
