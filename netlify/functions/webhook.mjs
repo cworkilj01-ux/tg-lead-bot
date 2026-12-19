@@ -5,7 +5,7 @@
 import {
   getJSON, setJSON, tg, sendLead, env, getCfg, saveCfg, device, app,
   notifyAdmins, userLink, sourceText, fmtTime, esc, store, sendLeadCard, loadLeads,
-  kyivDate, channelButtons, inChannel,
+  kyivDate, channelButtons, inChannel, metaCreds,
 } from "../lib/lib.mjs";
 import { kickBroadcast, recipients } from "../lib/bcast.mjs";
 
@@ -205,6 +205,7 @@ async function onAdminMessage(m, text) {
     await setJSON("st/" + m.chat.id, {});
     return tg("sendMessage", { chat_id: m.chat.id, text: "Скасовано.", reply_markup: ADMIN_MENU });
   }
+  if (text.startsWith("/pixel")) return setPixel(m, text);
   if (text === "/stats" || text === BTN.stats) return sendStats(m.chat.id);
   if (text === BTN.leads || text === "/list") return sendLeadsCompact(m.chat.id, 0, "");
   if (text === BTN.bcast || text === "/broadcast") return startBroadcast(m.chat.id);
@@ -215,6 +216,33 @@ async function onAdminMessage(m, text) {
     "📊 Статистика — переходи, ліди, канал\n👥 Ліди — список з никами\n📣 Розсилка — повідомлення всім лідам\n\n" +
     "Щоб відповісти клієнту — натисніть «Відповісти» на його повідомленні або на картці ліда.\n" +
     "/leads — картки 10 лідів, яким ви ще не писали (/leads 30, /leads all)" });
+}
+
+// ---------- Зміна пікселя без Netlify: /pixel ID ТОКЕН ----------
+async function setPixel(m, text) {
+  const [, id, token] = text.split(/\s+/);
+  const show = async (prefix) => {
+    const c = await metaCreds();
+    return tg("sendMessage", { chat_id: m.chat.id, parse_mode: "HTML", text: prefix +
+      `Піксель зараз: <code>${esc(c.pixel || "—")}</code> (${c.fromBot ? "заданий у боті" : "зі змінних Netlify"})\n` +
+      `Токен: ${c.token ? "…" + esc(c.token.slice(-6)) : "—"}\n\n` +
+      "Змінити: <code>/pixel ID_ПІКСЕЛЯ ТОКЕН</code>\nПовернути налаштування з Netlify: <code>/pixel reset</code>" });
+  };
+  if (!id) return show("");
+  if (id === "reset") { await setJSON("meta", {}); return show("✅ Скинуто.\n\n"); }
+  // повідомлення з токеном одразу видаляємо з чату
+  await tg("deleteMessage", { chat_id: m.chat.id, message_id: m.message_id }).catch(() => {});
+  if (!/^\d{8,20}$/.test(id) || !token || token.length < 30) {
+    return tg("sendMessage", { chat_id: m.chat.id, text: "⚠️ Формат: /pixel ID_ПІКСЕЛЯ ТОКЕН\nID — лише цифри, токен — довгий рядок, що починається з EAA." });
+  }
+  // перевіряємо пару в Meta тестовим запитом без подій
+  const r = await fetch(`https://graph.facebook.com/${env("META_API_VERSION", "v25.0")}/${id}?fields=id&access_token=${encodeURIComponent(token)}`);
+  if (!r.ok) {
+    const e = await r.json().catch(() => ({}));
+    return tg("sendMessage", { chat_id: m.chat.id, text: "❌ Meta не прийняла пару піксель + токен: " + (e?.error?.message || r.status) + "\nНічого не змінено." });
+  }
+  await setJSON("meta", { pixel: id, token, t: Date.now(), by: m.chat.id });
+  return show("✅ Новий піксель збережено — нові ліди підуть у нього.\n\n");
 }
 
 // ---------- Меню адміна ----------

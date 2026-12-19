@@ -6,7 +6,7 @@ export default async (req) => {
   const page = (t, b) => new Response(`<!DOCTYPE html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body style="font-family:system-ui,Arial;max-width:680px;margin:40px auto;padding:0 20px;line-height:1.6"><h2>${t}</h2>${b}</body>`,
     { headers: { "content-type": "text/html; charset=utf-8" } });
 
-  const missing = ["TELEGRAM_BOT_TOKEN", "META_PIXEL_ID", "META_CAPI_TOKEN", "PUBLIC_BASE_URL", "TELEGRAM_WEBHOOK_SECRET"].filter((k) => !env(k));
+  const missing = ["TELEGRAM_BOT_TOKEN", "PUBLIC_BASE_URL", "TELEGRAM_WEBHOOK_SECRET"].filter((k) => !env(k));
   if (missing.length) return page("❌ Не заповнені змінні", `<p>Додайте в Netlify: <b>${missing.join(", ")}</b>, потім Trigger deploy.</p>`);
   if (!/^[A-Za-z0-9_-]{1,256}$/.test(env("TELEGRAM_WEBHOOK_SECRET"))) return page("❌ Неправильний TELEGRAM_WEBHOOK_SECRET", "<p>Лише латинські літери, цифри, _ і -.</p>");
   if (new URL(req.url).searchParams.get("secret") !== env("TELEGRAM_WEBHOOK_SECRET")) return page("❌ Невірний secret", "<p>Відкрийте: <code>/telegram/setup?secret=ВАШ_TELEGRAM_WEBHOOK_SECRET</code></p>");

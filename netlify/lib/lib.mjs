@@ -40,8 +40,14 @@ async function sha256(t) {
 }
 
 // Відправляє Lead у Meta. event_id сталий (lead_<telegram id>) — Meta не рахує повтори як нові ліди.
+// Піксель і токен: спершу з команди /pixel у боті (зберігаються в сховищі), інакше — зі змінних Netlify
+export async function metaCreds() {
+  const c = (await getJSON("meta")) || {};
+  return { pixel: c.pixel || env("META_PIXEL_ID"), token: c.token || env("META_CAPI_TOKEN"), fromBot: !!c.pixel };
+}
+
 export async function sendLead({ userId, click, time }) {
-  const pixel = env("META_PIXEL_ID"), token = env("META_CAPI_TOKEN");
+  const { pixel, token } = await metaCreds();
   if (!pixel || !token) return false;
   const user_data = { external_id: [await sha256(String(userId))] };
   if (click?.fbc) user_data.fbc = click.fbc;          // лише якщо був справжній fbclid
