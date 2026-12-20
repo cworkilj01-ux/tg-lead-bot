@@ -200,12 +200,17 @@ async function onAdminMessage(m, text) {
       return;
     }
   }
-  const st = await getJSON("st/" + m.chat.id);
   if (text === "/cancel" || text === BTN.cancel) {
     await setJSON("st/" + m.chat.id, {});
     return tg("sendMessage", { chat_id: m.chat.id, text: "Скасовано.", reply_markup: ADMIN_MENU });
   }
+  const st = await getJSON("st/" + m.chat.id);
   if (text.startsWith("/pixel")) return setPixel(m, text);
+  if (text.startsWith("/testlead")) return testLead(m, text);
+  if (text === "/activate") return activatePixel(m.chat.id);
+  if (text === BTN.pixel) return pixelPanel(m.chat.id);
+  if (st?.mode === "pixel" && Date.now() - st.t < 3600e3 && !text.startsWith("/")) { await setJSON("st/" + m.chat.id, {}); return setPixel(m, "/pixel " + text); }
+  if (st?.mode === "testlead" && Date.now() - st.t < 3600e3 && !text.startsWith("/")) { await setJSON("st/" + m.chat.id, {}); return testLead(m, "/testlead " + text); }
   if (text === "/stats" || text === BTN.stats) return sendStats(m.chat.id);
   if (text === BTN.leads || text === "/list") return sendLeadsCompact(m.chat.id, 0, "");
   if (text === BTN.bcast || text === "/broadcast") return startBroadcast(m.chat.id);
@@ -213,7 +218,7 @@ async function onAdminMessage(m, text) {
   if (st?.mode === "bcast" && Date.now() - st.t < 3600e3 && !text.startsWith("/")) return broadcastDraft(m);
   return tg("sendMessage", { chat_id: m.chat.id, reply_markup: ADMIN_MENU, text:
     "Меню — кнопки внизу 👇\n\n" +
-    "📊 Статистика — переходи, ліди, канал\n👥 Ліди — список з никами\n📣 Розсилка — повідомлення всім лідам\n\n" +
+    "📊 Статистика — переходи, ліди, канал\n👥 Ліди — список з никами\n📣 Розсилка — повідомлення всім лідам\n🎯 Піксель — активувати, перевірити або змінити піксель\n\n" +
     "Щоб відповісти клієнту — натисніть «Відповісти» на його повідомленні або на картці ліда.\n" +
     "/leads — картки 10 лідів, яким ви ще не писали (/leads 30, /leads all)" });
 }
@@ -223,7 +228,7 @@ async function setPixel(m, text) {
   const [, id, token] = text.split(/\s+/);
   const show = async (prefix) => {
     const c = await metaCreds();
-    return tg("sendMessage", { chat_id: m.chat.id, parse_mode: "HTML", text: prefix +
+    return tg("sendMessage", { chat_id: m.chat.id, parse_mode: "HTML", reply_markup: ADMIN_MENU, text: prefix +
       `Піксель зараз: <code>${esc(c.pixel || "—")}</code> (${c.fromBot ? "заданий у боті" : "зі змінних Netlify"})\n` +
       `Токен: ${c.token ? "…" + esc(c.token.slice(-6)) : "—"}\n\n` +
       "Змінити: <code>/pixel ID_ПІКСЕЛЯ ТОКЕН</code>\nПовернути налаштування з Netlify: <code>/pixel reset</code>" });
@@ -235,19 +240,85 @@ async function setPixel(m, text) {
   if (!/^\d{8,20}$/.test(id) || !token || token.length < 30) {
     return tg("sendMessage", { chat_id: m.chat.id, text: "⚠️ Формат: /pixel ID_ПІКСЕЛЯ ТОКЕН\nID — лише цифри, токен — довгий рядок, що починається з EAA." });
   }
-  // перевіряємо пару в Meta тестовим запитом без подій
-  const r = await fetch(`https://graph.facebook.com/${env("META_API_VERSION", "v25.0")}/${id}?fields=id&access_token=${encodeURIComponent(token)}`);
-  if (!r.ok) {
-    const e = await r.json().catch(() => ({}));
-    return tg("sendMessage", { chat_id: m.chat.id, text: "❌ Meta не прийняла пару піксель + токен: " + (e?.error?.message || r.status) + "\nНічого не змінено." });
+  // перевіряємо пару тестовою подією (потрапляє лише в «Тестування подій», у статистику не йде).
+  // Якщо перевірка заважає — додайте в кінці слово force: /pixel ID ТОКЕН force
+  const force = /\sforce\s*$/i.test(text);
+  if (!force) {
+    const r = await fetch(`https://graph.facebook.com/${env("META_API_VERSION", "v25.0")}/${id}/events?access_token=${encodeURIComponent(token)}`, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ test_event_code: "TEST" + String(Date.now()).slice(-5), data: [{
+        event_name: "Lead", event_time: Math.floor(Date.now() / 1000), action_source: "chat",
+        event_id: "check_" + Date.now(), user_data: { external_id: ["0".repeat(64)] } }] }),
+    });
+    if (!r.ok) {
+      const e = await r.json().catch(() => ({}));
+      return tg("sendMessage", { chat_id: m.chat.id, text:
+        "❌ Meta не прийняла пару піксель + токен:\n" + (e?.error?.message || r.status) +
+        (e?.error?.code ? ` (code ${e.error.code}${e.error.error_subcode ? ", " + e.error.error_subcode : ""})` : "") +
+        "\n\nНічого не змінено. Перевірте, що токен згенеровано саме для пікселя " + id + "." });
+    }
   }
   await setJSON("meta", { pixel: id, token, t: Date.now(), by: m.chat.id });
   return show("✅ Новий піксель збережено — нові ліди підуть у нього.\n\n");
 }
 
+// ---------- Перевірка зв'язку з пікселем без нового акаунта Telegram ----------
+// /testlead TEST12345 — код із вкладки «Тестування подій». Подія видна лише там і не впливає на навчання.
+async function testLead(m, text) {
+  const code = (text.split(/\s+/)[1] || "").trim();
+  if (!/^TEST\w{3,}$/i.test(code)) {
+    return tg("sendMessage", { chat_id: m.chat.id, parse_mode: "HTML", text:
+      "Відкрийте Events Manager → піксель → <b>Тестування подій</b> → скопіюйте код вигляду TEST12345 і надішліть:\n<code>/testlead TEST12345</code>" });
+  }
+  const { pixel, token } = await metaCreds();
+  if (!pixel || !token) return tg("sendMessage", { chat_id: m.chat.id, text: "⚠️ Піксель або токен не задані. Задайте: /pixel ID ТОКЕН" });
+  const r = await fetch(`https://graph.facebook.com/${env("META_API_VERSION", "v25.0")}/${pixel}/events?access_token=${encodeURIComponent(token)}`, {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ test_event_code: code, data: [{
+      event_name: "Lead", event_time: Math.floor(Date.now() / 1000), action_source: env("META_ACTION_SOURCE", "chat"),
+      event_id: "test_" + Date.now(), user_data: { external_id: ["0".repeat(64)] } }] }),
+  });
+  const e = await r.json().catch(() => ({}));
+  return tg("sendMessage", { chat_id: m.chat.id, reply_markup: ADMIN_MENU, text: r.ok
+    ? `✅ Тестовий лід надіслано в піксель ${pixel}. Подивіться вкладку «Тестування подій» — він з'явиться за кілька секунд.`
+    : `❌ Meta відхилила: ${e?.error?.message || r.status}` });
+}
+
+// ---------- Активація нового пікселя: одна справжня подія Lead від адміна (замість Start з нового акаунта) ----------
+// event_id прив'язаний до пікселя, тож повторна команда не створить ще одного ліда (Meta відкине дубль).
+async function activatePixel(chatId) {
+  const m = { chat: { id: chatId } };
+  const { pixel, token } = await metaCreds();
+  if (!pixel || !token) return tg("sendMessage", { chat_id: m.chat.id, text: "⚠️ Спершу задайте піксель: /pixel ID ТОКЕН" });
+  const done = (await getJSON("act/" + pixel)) || null;
+  if (done) return tg("sendMessage", { chat_id: m.chat.id, text: `ℹ️ Піксель ${pixel} уже активовано ${fmtTime(done.t)}. Далі він навчається на справжніх лідах з реклами.` });
+  const ok = await sendLead({ userId: "admin_" + m.chat.id + "_" + pixel, click: null, time: Date.now() });
+  if (ok) await setJSON("act/" + pixel, { t: Date.now(), by: m.chat.id });
+  return tg("sendMessage", { chat_id: m.chat.id, reply_markup: ADMIN_MENU, text: ok
+    ? `✅ Піксель ${pixel} активовано: надіслано 1 подію Lead. У Events Manager («Огляд») вона з'явиться за 20–60 хв, після цього блок «Відстеження» в оголошенні стане зеленим.`
+    : "❌ Meta не прийняла подію. Перевірте піксель і токен: /pixel" });
+}
+
+async function pixelPanel(chatId) {
+  const c = await metaCreds();
+  const act = c.pixel ? await getJSON("act/" + c.pixel) : null;
+  return tg("sendMessage", { chat_id: chatId, parse_mode: "HTML",
+    text: "🎯 <b>Піксель</b>\n\n" +
+      `ID: <code>${esc(c.pixel || "не заданий")}</code> (${c.fromBot ? "заданий у боті" : "зі змінних Netlify"})\n` +
+      `Токен: ${c.token ? "…" + esc(c.token.slice(-6)) : "—"}\n` +
+      `Активація: ${act ? "✅ " + fmtTime(act.t) : "ще ні"}\n\n` +
+      "⚡ <b>Активувати</b> — 1 справжня подія Lead, щоб блок «Відстеження» в оголошенні став зеленим (раз на піксель)\n" +
+      "🧪 <b>Тестова подія</b> — перевірка зв'язку у вкладці «Тестування подій»\n" +
+      "✏️ <b>Змінити піксель</b> — новий ID і токен",
+    reply_markup: { inline_keyboard: [
+      [{ text: "⚡ Активувати", callback_data: "px:act" }, { text: "🧪 Тестова подія", callback_data: "px:test" }],
+      [{ text: "✏️ Змінити піксель", callback_data: "px:set" }],
+    ] } });
+}
+
 // ---------- Меню адміна ----------
-const BTN = { stats: "📊 Статистика", leads: "👥 Ліди", bcast: "📣 Розсилка", cancel: "❌ Скасувати" };
-const ADMIN_MENU = { keyboard: [[{ text: BTN.stats }, { text: BTN.leads }], [{ text: BTN.bcast }]], resize_keyboard: true, is_persistent: true };
+const BTN = { stats: "📊 Статистика", leads: "👥 Ліди", bcast: "📣 Розсилка", pixel: "🎯 Піксель", cancel: "❌ Скасувати" };
+const ADMIN_MENU = { keyboard: [[{ text: BTN.stats }, { text: BTN.leads }], [{ text: BTN.bcast }, { text: BTN.pixel }]], resize_keyboard: true, is_persistent: true };
 
 const PAGE = 25;
 async function sendLeadsCompact(chatId, off, filter, editMsgId) {
@@ -314,6 +385,17 @@ async function onCallback(q, req) {
   const cfg = await getCfg();
   await tg("answerCallbackQuery", { callback_query_id: q.id }).catch(() => {});
   if (!cfg.admins.includes(chatId)) return;
+  if (data === "px:act") return activatePixel(chatId);
+  if (data === "px:test") {
+    await setJSON("st/" + chatId, { mode: "testlead", t: Date.now() });
+    return tg("sendMessage", { chat_id: chatId, parse_mode: "HTML", reply_markup: { keyboard: [[{ text: BTN.cancel }]], resize_keyboard: true },
+      text: "Відкрийте Events Manager → піксель → <b>Тестування подій</b>, скопіюйте код вигляду <code>TEST12345</code> і надішліть його сюди." });
+  }
+  if (data === "px:set") {
+    await setJSON("st/" + chatId, { mode: "pixel", t: Date.now() });
+    return tg("sendMessage", { chat_id: chatId, parse_mode: "HTML", reply_markup: { keyboard: [[{ text: BTN.cancel }]], resize_keyboard: true },
+      text: "Надішліть одним повідомленням <b>ID пікселя і токен</b> через пробіл:\n<code>1234567890123456 EAAxxxx…</code>\n\nПовідомлення з токеном я одразу видалю з чату." });
+  }
   if (data.startsWith("ll:")) {
     const [, off, f] = data.split(":");
     return sendLeadsCompact(chatId, parseInt(off, 10) || 0, f || "", q.message.message_id);
