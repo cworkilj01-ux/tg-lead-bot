@@ -2,7 +2,7 @@
 // Сторінки немає. За мить переадресації сервер зберігає fbclid і джерело під коротким кодом
 // і відкриває https://t.me/<бот>?start=<код>. Це НЕ лід — лід лише при натисканні Start.
 // Необов'язкові мітки в «Параметри URL» оголошення: g=men&ad={{ad.id}}&cmp={{campaign.name}}
-import { setJSON, botUsername, randomCode, device, app, kyivDate } from "../lib/lib.mjs";
+import { setJSON, botUsername, randomCode, device, app, kyivDate, metaCreds, env } from "../lib/lib.mjs";
 
 const s = (v, n = 120) => (v || "").slice(0, n);
 
@@ -40,6 +40,13 @@ export default async (req, context) => {
     return new Response(null, { status: 302, headers: { location: link, "cache-control": "no-store" } });
   }
   const path = `resolve?domain=${bot}&start=${code}`;
+  // PageView у піксель (піксель «бачить» активність сайту, блок «Відстеження» в оголошенні стає зеленим).
+  // Легкий запит-картинка: не гальмує відкриття Telegram. Вимкнути: BROWSER_PAGEVIEW=0
+  let pv = "";
+  if (env("BROWSER_PAGEVIEW", "1") === "1") {
+    const { pixel } = await metaCreds();
+    if (pixel) pv = `<img height="1" width="1" style="display:none" alt="" src="https://www.facebook.com/tr?id=${encodeURIComponent(pixel)}&ev=PageView&noscript=1">`;
+  }
   const html = `<!DOCTYPE html><html lang="uk"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Юридична допомога — Telegram</title>
@@ -63,7 +70,7 @@ p{color:#a9b6cc;font-size:15px;line-height:1.5;margin-bottom:22px}
 a.btn{display:flex;align-items:center;justify-content:center;gap:10px;background:#2aabee;color:#fff;text-decoration:none;font-weight:700;font-size:20px;padding:18px;border-radius:14px}
 a.btn svg{width:24px;height:24px;fill:#fff}
 .small{font-size:13px;color:#7f8ea8;margin-top:16px}
-</style></head><body>
+</style></head><body>${pv}
 <div class="box">
   <h1>Відкриваємо Telegram…</h1>
   <p>Якщо Telegram не відкрився автоматично — натисніть кнопку, а потім <b>«Почати»</b>.</p>

@@ -287,17 +287,28 @@ async function testLead(m, text) {
 // ---------- Активація нового пікселя: одна справжня подія Lead від адміна (замість Start з нового акаунта) ----------
 // event_id прив'язаний до пікселя, тож повторна команда не створить ще одного ліда (Meta відкине дубль).
 async function activatePixel(chatId) {
-  const m = { chat: { id: chatId } };
   const { pixel, token } = await metaCreds();
-  if (!pixel || !token) return tg("sendMessage", { chat_id: m.chat.id, text: "⚠️ Спершу задайте піксель: /pixel ID ТОКЕН" });
-  const done = (await getJSON("act/" + pixel)) || null;
-  if (done) return tg("sendMessage", { chat_id: m.chat.id, text: `ℹ️ Піксель ${pixel} уже активовано ${fmtTime(done.t)}. Далі він навчається на справжніх лідах з реклами.` });
-  const ok = await sendLead({ userId: "admin_" + m.chat.id + "_" + pixel, click: null, time: Date.now() });
-  if (ok) await setJSON("act/" + pixel, { t: Date.now(), by: m.chat.id });
-  return tg("sendMessage", { chat_id: m.chat.id, reply_markup: ADMIN_MENU, text: ok
-    ? `✅ Піксель ${pixel} активовано: надіслано 1 подію Lead. У Events Manager («Огляд») вона з'явиться за 20–60 хв, після цього блок «Відстеження» в оголошенні стане зеленим.`
-    : "❌ Meta не прийняла подію. Перевірте піксель і токен: /pixel" });
+  if (!pixel || !token) return tg("sendMessage", { chat_id: chatId, text: "⚠️ Спершу задайте піксель: 🎯 Піксель → ✏️ Змінити піксель" });
+  const n = ((await getJSON("act/" + pixel))?.n || 0) + 1;
+  // Пряма справжня подія Lead — БЕЗ test_event_code, навіть якщо він заданий у Netlify
+  const r = await fetch(`https://graph.facebook.com/${env("META_API_VERSION", "v25.0")}/${pixel}/events?access_token=${encodeURIComponent(token)}`, {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ data: [{
+      event_name: "Lead", event_time: Math.floor(Date.now() / 1000), action_source: env("META_ACTION_SOURCE", "chat"),
+      event_id: `activate_${pixel}_${chatId}_${n}`,
+      user_data: { external_id: [await sha(String(chatId) + "_" + n)] } }] }),
+  });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) return tg("sendMessage", { chat_id: chatId, reply_markup: ADMIN_MENU, text: "❌ Meta відхилила подію: " + (d?.error?.message || r.status) });
+  await setJSON("act/" + pixel, { t: Date.now(), n, by: chatId });
+  return tg("sendMessage", { chat_id: chatId, reply_markup: ADMIN_MENU, parse_mode: "HTML", text:
+    `✅ Meta прийняла подію <b>Lead</b> (отримано: ${d.events_received ?? "?"}) у піксель <code>${pixel}</code>.\n\n` +
+    "Вона з'явиться в Events Manager → «Огляд» за 20–60 хв (у «Тестуванні подій» її НЕ буде — це справжня подія). " +
+    "Після цього оновіть сторінку Ads Manager і виберіть піксель заново." +
+    (env("META_TEST_EVENT_CODE") ? "\n\n⚠️ У Netlify задано META_TEST_EVENT_CODE — через нього ВСІ ліди з реклами йдуть як тестові. Видаліть цю змінну!" : "") +
+    (n > 1 ? `\n\nЦе вже ${n}-а активація цього пікселя — більше не потрібно.` : "") });
 }
+const sha = async (t) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t)))].map((x) => x.toString(16).padStart(2, "0")).join("");
 
 async function pixelPanel(chatId) {
   const c = await metaCreds();
@@ -306,8 +317,9 @@ async function pixelPanel(chatId) {
     text: "🎯 <b>Піксель</b>\n\n" +
       `ID: <code>${esc(c.pixel || "не заданий")}</code> (${c.fromBot ? "заданий у боті" : "зі змінних Netlify"})\n` +
       `Токен: ${c.token ? "…" + esc(c.token.slice(-6)) : "—"}\n` +
-      `Активація: ${act ? "✅ " + fmtTime(act.t) : "ще ні"}\n\n` +
-      "⚡ <b>Активувати</b> — 1 справжня подія Lead, щоб блок «Відстеження» в оголошенні став зеленим (раз на піксель)\n" +
+      `Активація: ${act ? "✅ " + fmtTime(act.t) + (act.n > 1 ? ` (${act.n} рази)` : "") : "ще ні"}\n` +
+      (env("META_TEST_EVENT_CODE") ? "⚠️ Увімкнено тестовий режим (META_TEST_EVENT_CODE у Netlify) — ліди не навчають піксель!\n" : "") + "\n" +
+      "⚡ <b>Активувати</b> — справжня подія Lead, щоб блок «Відстеження» в оголошенні став зеленим\n" +
       "🧪 <b>Тестова подія</b> — перевірка зв'язку у вкладці «Тестування подій»\n" +
       "✏️ <b>Змінити піксель</b> — новий ID і токен",
     reply_markup: { inline_keyboard: [
