@@ -26,7 +26,7 @@ export default async (req) => {
     .map((l) => ({
       id: l.id, t: l.t, clickT: l.clickT || null, wT: l.wT || null, msgs: l.msgs || 0,
       user: l.user, status: l.status, note: l.note || "", direct: !!l.direct,
-      g: l.g || "", ad: l.ad || "", cmp: l.cmp || "", device: l.device || "", app: l.app || "", sent: !!l.sent,
+      g: l.g || "", ad: l.ad || "", cmp: l.cmp || "", device: l.device || "", app: l.app || "", sent: !!l.sent, joinSent: !!l.joinSent, viaBot: l.viaBot,
       aT: l.aT || null, aN: l.aN || 0,
       chT: l.chT || null, mgT: l.mgT || null, reqT: l.reqT || null, jT: l.jT || null, left: !!l.left,
     }))

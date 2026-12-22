@@ -5,7 +5,7 @@
 import {
   getJSON, setJSON, tg, sendLead, env, getCfg, saveCfg, device, app,
   notifyAdmins, userLink, sourceText, fmtTime, esc, store, sendLeadCard, loadLeads,
-  kyivDate, channelButtons, inChannel, metaCreds,
+  kyivDate, channelButtons, isOurLink, inChannel, metaCreds, sendJoin, JOIN_EVENT,
 } from "../lib/lib.mjs";
 import { kickBroadcast, recipients } from "../lib/bcast.mjs";
 
@@ -116,7 +116,8 @@ async function onStart(m, code, isAdm) {
     if (!click && /^\d{6,25}$/.test(code)) lead.ad = code;
   }
   lead.user = user;
-  if (!lead.sent) {
+  // У Meta йдуть лише ліди, що прийшли за рекламним посиланням (COUNT_DIRECT=1 — рахувати й тих, хто зайшов у бота напряму)
+  if (!lead.sent && (!lead.direct || env("COUNT_DIRECT") === "1")) {
     const click = lead.code ? await getJSON("c/" + lead.code) : null;
     lead.tries += 1;
     lead.sent = await sendLead({ userId: user.id, click, time: lead.t });
@@ -286,23 +287,24 @@ async function testLead(m, text) {
 
 // ---------- Активація нового пікселя: одна справжня подія Lead від адміна (замість Start з нового акаунта) ----------
 // event_id прив'язаний до пікселя, тож повторна команда не створить ще одного ліда (Meta відкине дубль).
-async function activatePixel(chatId) {
+async function activatePixel(chatId, eventName = "Lead") {
   const { pixel, token } = await metaCreds();
   if (!pixel || !token) return tg("sendMessage", { chat_id: chatId, text: "⚠️ Спершу задайте піксель: 🎯 Піксель → ✏️ Змінити піксель" });
-  const n = ((await getJSON("act/" + pixel))?.n || 0) + 1;
+  const actKey = "act/" + pixel + (eventName === "Lead" ? "" : "/" + eventName);
+  const n = ((await getJSON(actKey))?.n || 0) + 1;
   // Пряма справжня подія Lead — БЕЗ test_event_code, навіть якщо він заданий у Netlify
   const r = await fetch(`https://graph.facebook.com/${env("META_API_VERSION", "v25.0")}/${pixel}/events?access_token=${encodeURIComponent(token)}`, {
     method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ data: [{
-      event_name: "Lead", event_time: Math.floor(Date.now() / 1000), action_source: env("META_ACTION_SOURCE", "chat"),
-      event_id: `activate_${pixel}_${chatId}_${n}`,
+      event_name: eventName, event_time: Math.floor(Date.now() / 1000), action_source: env("META_ACTION_SOURCE", "chat"),
+      event_id: `activate_${eventName}_${pixel}_${chatId}_${n}`,
       user_data: { external_id: [await sha(String(chatId) + "_" + n)] } }] }),
   });
   const d = await r.json().catch(() => ({}));
   if (!r.ok) return tg("sendMessage", { chat_id: chatId, reply_markup: ADMIN_MENU, text: "❌ Meta відхилила подію: " + (d?.error?.message || r.status) });
-  await setJSON("act/" + pixel, { t: Date.now(), n, by: chatId });
+  await setJSON(actKey, { t: Date.now(), n, by: chatId });
   return tg("sendMessage", { chat_id: chatId, reply_markup: ADMIN_MENU, parse_mode: "HTML", text:
-    `✅ Meta прийняла подію <b>Lead</b> (отримано: ${d.events_received ?? "?"}) у піксель <code>${pixel}</code>.\n\n` +
+    `✅ Meta прийняла подію <b>${eventName}</b> (отримано: ${d.events_received ?? "?"}) у піксель <code>${pixel}</code>.\n\n` +
     "Вона з'явиться в Events Manager → «Огляд» за 20–60 хв (у «Тестуванні подій» її НЕ буде — це справжня подія). " +
     "Після цього оновіть сторінку Ads Manager і виберіть піксель заново." +
     (env("META_TEST_EVENT_CODE") ? "\n\n⚠️ У Netlify задано META_TEST_EVENT_CODE — через нього ВСІ ліди з реклами йдуть як тестові. Видаліть цю змінну!" : "") +
@@ -313,17 +315,20 @@ const sha = async (t) => [...new Uint8Array(await crypto.subtle.digest("SHA-256"
 async function pixelPanel(chatId) {
   const c = await metaCreds();
   const act = c.pixel ? await getJSON("act/" + c.pixel) : null;
+  const actJ = c.pixel ? await getJSON("act/" + c.pixel + "/" + JOIN_EVENT()) : null;
   return tg("sendMessage", { chat_id: chatId, parse_mode: "HTML",
     text: "🎯 <b>Піксель</b>\n\n" +
       `ID: <code>${esc(c.pixel || "не заданий")}</code> (${c.fromBot ? "заданий у боті" : "зі змінних Netlify"})\n` +
       `Токен: ${c.token ? "…" + esc(c.token.slice(-6)) : "—"}\n` +
-      `Активація: ${act ? "✅ " + fmtTime(act.t) + (act.n > 1 ? ` (${act.n} рази)` : "") : "ще ні"}\n` +
+      `Активація Lead (Start): ${act ? "✅ " + fmtTime(act.t) : "ще ні"}\n` +
+      `Активація ${JOIN_EVENT()} (вступ у канал): ${actJ ? "✅ " + fmtTime(actJ.t) : "ще ні"}\n` +
       (env("META_TEST_EVENT_CODE") ? "⚠️ Увімкнено тестовий режим (META_TEST_EVENT_CODE у Netlify) — ліди не навчають піксель!\n" : "") + "\n" +
-      "⚡ <b>Активувати</b> — справжня подія Lead, щоб блок «Відстеження» в оголошенні став зеленим\n" +
+      "⚡ <b>Активувати</b> — справжня подія, щоб блок «Відстеження» в оголошенні став зеленим (Lead — для цілі «Start», " + JOIN_EVENT() + " — для цілі «вступ у канал»)\n" +
       "🧪 <b>Тестова подія</b> — перевірка зв'язку у вкладці «Тестування подій»\n" +
       "✏️ <b>Змінити піксель</b> — новий ID і токен",
     reply_markup: { inline_keyboard: [
-      [{ text: "⚡ Активувати", callback_data: "px:act" }, { text: "🧪 Тестова подія", callback_data: "px:test" }],
+      [{ text: "⚡ Активувати Lead", callback_data: "px:act" }, { text: "⚡ Активувати " + JOIN_EVENT(), callback_data: "px:actj" }],
+      [{ text: "🧪 Тестова подія", callback_data: "px:test" }],
       [{ text: "✏️ Змінити піксель", callback_data: "px:set" }],
     ] } });
 }
@@ -398,6 +403,7 @@ async function onCallback(q, req) {
   await tg("answerCallbackQuery", { callback_query_id: q.id }).catch(() => {});
   if (!cfg.admins.includes(chatId)) return;
   if (data === "px:act") return activatePixel(chatId);
+  if (data === "px:actj") return activatePixel(chatId, JOIN_EVENT());
   if (data === "px:test") {
     await setJSON("st/" + chatId, { mode: "testlead", t: Date.now() });
     return tg("sendMessage", { chat_id: chatId, parse_mode: "HTML", reply_markup: { keyboard: [[{ text: BTN.cancel }]], resize_keyboard: true },
@@ -464,7 +470,8 @@ async function sendLeadsList(chatId, text) {
 
 async function sendStats(chatId) {
   const cfg = await getCfg();
-  const leads = (await loadLeads()).filter((l) => !cfg.admins.includes(l.id));
+  const all = (await loadLeads()).filter((l) => !cfg.admins.includes(l.id));
+  const leads = all.filter((l) => !l.direct); // лише ліди з реклами
   const day = (n) => kyivDate(Date.now() - n * 864e5);
   const periods = [["Сьогодні", [day(0)]], ["Вчора", [day(1)]], ["7 днів", [0, 1, 2, 3, 4, 5, 6].map(day)]];
   const c = (a, f) => a.filter(f).length;
@@ -482,20 +489,33 @@ async function sendStats(chatId) {
   const ch = c(leads, inChannel);
   text += `\n<b>Усього</b>\nЛідів: ${leads.length} · 📢 У каналі: ${ch} (${pct(ch, leads.length)}) · 💬 Написали: ${c(leads, (l) => l.wT)} · ⭐ Клієнтів: ${c(leads, (l) => l.status === "client")}` +
           (c(leads, (l) => l.blocked) ? `\n🚫 Заблокували бота: ${c(leads, (l) => l.blocked)}` : "") +
+          (all.length > leads.length ? `\n➖ Напряму в бота (не рахуються): ${all.length - leads.length}` : "") +
           (cfg.channel ? "" : "\n\n⚠️ Бот не доданий у канал адміністратором — «У канал» не рахується.");
   return tg("sendMessage", { chat_id: chatId, text, parse_mode: "HTML", reply_markup: ADMIN_MENU });
 }
 
 // ---------- Канал: заявка на вступ / вступ (бот має бути адміном каналу з правом «Запрошувати користувачів») ----------
 async function onJoinRequest(r) {
-  // Автоматично схвалюємо заявки в канал, щоб людина не чекала (AUTO_APPROVE=0 — вимкнути)
-  if (env("AUTO_APPROVE", "1") === "1") {
+  const viaBot = isOurLink(r.invite_link);
+  // Схвалюємо автоматично ЛИШЕ заявки за вашим посиланням (CHANNEL_URL). Решта (інші запрошувальні посилання)
+  // лишаються на ручний розгляд адміністраторів каналу. AUTO_APPROVE=0 — не схвалювати нікого автоматично.
+  if (viaBot && env("AUTO_APPROVE", "1") === "1") {
     await tg("approveChatJoinRequest", { chat_id: r.chat.id, user_id: r.from.id }).catch((e) => console.error(e));
   }
+  if (!viaBot) return; // не за вашим посиланням — не рахуємо
   const lead = await getJSON("l/" + r.from.id);
   if (!lead) return; // не наш лід — ігноруємо
   if (!lead.reqT) lead.reqT = Date.now();
+  lead.viaBot = true;
+  if (!lead.direct) await joinedChannel(lead);
   await setJSON("l/" + r.from.id, lead);
+}
+
+// Лід уперше потрапив у канал → подія «Підписка» в Meta (один раз на людину)
+async function joinedChannel(lead) {
+  if (lead.joinSent) return;
+  const click = lead.code ? await getJSON("c/" + lead.code) : null;
+  lead.joinSent = await sendJoin({ userId: lead.id, click, time: Date.now() });
 }
 
 async function onChatMember(x) {
@@ -505,9 +525,13 @@ async function onChatMember(x) {
   if (!lead) return;
   const was = x.old_chat_member?.status, now = x.new_chat_member?.status;
   if (["member", "administrator"].includes(now) && ["left", "kicked", undefined].includes(was)) {
+    // рахуємо лише вступ за вашим посиланням (або вже схвалену заявку за ним)
+    if (!lead.viaBot && !isOurLink(x.invite_link)) return;
     if (!lead.jT) lead.jT = Date.now();
-    lead.left = false;
+    lead.left = false; lead.viaBot = true;
+    if (!lead.direct) await joinedChannel(lead);
   } else if (["left", "kicked"].includes(now)) {
+    if (!lead.jT && !lead.reqT) return;
     lead.left = true;
   } else return;
   await setJSON("l/" + u.id, lead);
@@ -520,6 +544,7 @@ async function onBotInChannel(x) {
   if (st === "administrator") {
     cfg.channel = { id: x.chat.id, title: x.chat.title || "" };
     await saveCfg(cfg);
+
     await notifyAdmins(`✅ Бот підключений до каналу «${esc(x.chat.title || "")}». CRM рахуватиме заявки лідів у канал.` +
       (x.new_chat_member.can_invite_users ? "" : "\n\n⚠️ Увімкніть боту право «Запрошувати користувачів», інакше заявки не видно."));
   } else if (["left", "kicked", "member", "restricted"].includes(st)) {

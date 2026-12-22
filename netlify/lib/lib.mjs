@@ -47,6 +47,16 @@ export async function metaCreds() {
 }
 
 export async function sendLead({ userId, click, time }) {
+  return sendEvent({ name: "Lead", id: "lead_" + userId, userId, click, time });
+}
+
+// Вступ ліда в канал → окрема подія (за замовч. Subscribe / «Підписка»), щоб оптимізувати рекламу на підписників
+export const JOIN_EVENT = () => env("JOIN_EVENT", "Subscribe");
+export async function sendJoin({ userId, click, time }) {
+  return sendEvent({ name: JOIN_EVENT(), id: "join_" + userId, userId, click, time });
+}
+
+export async function sendEvent({ name, id, userId, click, time, test = true }) {
   const { pixel, token } = await metaCreds();
   if (!pixel || !token) return false;
   const user_data = { external_id: [await sha256(String(userId))] };
@@ -54,15 +64,15 @@ export async function sendLead({ userId, click, time }) {
   if (click?.ip) user_data.client_ip_address = click.ip;
   if (click?.ua) user_data.client_user_agent = click.ua;
   const event = {
-    event_name: "Lead",
+    event_name: name,
     event_time: Math.floor(time / 1000),
-    event_id: "lead_" + userId,
+    event_id: id,
     action_source: env("META_ACTION_SOURCE", "chat"), // дія відбулася в Telegram
     user_data,
   };
   if (event.action_source === "website" && click?.page) event.event_source_url = click.page;
   const body = { data: [event] };
-  if (env("META_TEST_EVENT_CODE")) body.test_event_code = env("META_TEST_EVENT_CODE");
+  if (test && env("META_TEST_EVENT_CODE")) body.test_event_code = env("META_TEST_EVENT_CODE");
 
   const url = `https://graph.facebook.com/${env("META_API_VERSION", "v25.0")}/${pixel}/events?access_token=${encodeURIComponent(token)}`;
   for (let i = 0; i < 3; i++) {
@@ -160,6 +170,16 @@ export async function loadLeads() {
     return l;
   }));
   return list.filter(Boolean);
+}
+
+// Ваше посилання в канал (CHANNEL_URL). Рахуються і схвалюються лише заявки за ним.
+// Telegram приховує кінець чужого посилання («https://t.me/+0SrICBF64…»), тому порівнюємо початок.
+export const channelUrl = () => env("CHANNEL_URL", "https://t.me/+0SrICBF64RIxZTIy");
+export function isOurLink(link) {
+  if (!link?.invite_link) return false;
+  const norm = (u) => String(u).replace(/^https?:\/\//, "").replace(/^telegram\.me\//, "t.me/").replace(/(…|\.\.\.)$/, "");
+  const got = norm(link.invite_link), ours = norm(channelUrl());
+  return got.length >= 10 && ours.startsWith(got);
 }
 
 // Кнопки «Канал» і «Менеджер» (канал — першим, як головна дія)

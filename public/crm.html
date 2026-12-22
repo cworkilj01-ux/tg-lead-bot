@@ -145,18 +145,18 @@
     var visits = DATA.visits.filter(function(v){ return v.d>=p.from && v.d<=p.to && (!src || (v.g||'none')===src); });
     var leads = DATA.leads.filter(function(l){ return inPeriod(l.t,p) && (!src || (l.direct?'direct':(l.g||'none'))===src); });
     var vN = visits.reduce(function(a,v){return a+v.n;},0);
-    var fromAds = leads.filter(function(l){return !l.direct;}).length;
-    var wrote = leads.filter(function(l){return l.wT;}).length;
-    var toCh = leads.filter(function(l){return l.reqT||l.jT||l.chT;}).length;
-    var toMg = leads.filter(function(l){return l.mgT;}).length;
-    var clients = leads.filter(function(l){return l.status==='client';}).length;
+    // Воронка — лише ліди, що прийшли за рекламним посиланням. «Напряму в бота» показуємо окремо і не рахуємо.
+    var ad = leads.filter(function(l){return !l.direct;}), fromAds = ad.length, nDirect = leads.length - fromAds;
+    var wrote = ad.filter(function(l){return l.wT;}).length;
+    var toCh = ad.filter(function(l){return (l.reqT||l.jT||l.chT) && l.viaBot!==false;}).length;
+    var clients = ad.filter(function(l){return l.status==='client';}).length;
     function st(n,l,pp){ return '<div class="st"><div class="n">'+n+'</div><div class="l">'+l+'</div><div class="p">'+pp+'</div></div>'; }
     $('funnel').innerHTML =
       st(vN,'Переходів з реклами','') +
-      st(leads.length,'Лідів (натиснули Start)', vN ? pct(fromAds,vN)+' переходів стали лідами' : '') +
-      st(toCh,'Подали заявку в канал', DATA.channel ? (pct(toCh,leads.length)+(leads.length?' від лідів':'')) : 'бот не доданий у канал') +
-      st(wrote,'Написали боту', pct(wrote,leads.length)+(leads.length?' від лідів':'')) +
-      st(clients,'Клієнтів', pct(clients,leads.length)+(leads.length?' від лідів':''));
+      st(fromAds,'Лідів (натиснули Start)', (vN ? pct(fromAds,vN)+' переходів стали лідами' : '') + (nDirect ? '<br><span class="unk">+'+nDirect+' напряму в бота — не рахуються</span>' : '')) +
+      st(toCh,'Вступили в канал (за вашим посиланням)', DATA.channel ? (pct(toCh,fromAds)+(fromAds?' від лідів':'')) : 'бот не доданий у канал') +
+      st(wrote,'Написали боту', pct(wrote,fromAds)+(fromAds?' від лідів':'')) +
+      st(clients,'Клієнтів', pct(clients,fromAds)+(fromAds?' від лідів':''));
 
     var dv = {};
     visits.forEach(function(v){ var x = dv[v.dev] || (dv[v.dev]={v:0,l:0}); x.v += v.n; });
@@ -177,7 +177,7 @@
         '<td data-l="Пристрій">'+(l.device?esc(l.device+' · '+l.app):'—')+'</td>'+
         '<td data-l="Джерело">'+srcTxt+'</td>'+
         '<td data-l="Людина">'+u+'</td>'+
-        '<td data-l="Дії">'+([(l.reqT||l.jT)?'<div class="ok">📢 заявка в канал · '+fmt(l.reqT||l.jT)+(l.left?' <span class="no">(вийшов)</span>':'')+'</div>':(l.chT?'<div class="ok">📢 канал · '+fmt(l.chT)+'</div>':''), l.mgT?'<div class="ok">✍️ менеджер · '+fmt(l.mgT)+'</div>':'', l.wT?'<div>💬 боту · '+fmt(l.wT)+(l.msgs>1?' ('+l.msgs+')':'')+'</div>':'', l.aT?'<div class="src">↩️ ви написали · '+fmt(l.aT)+(l.aN>1?' ('+l.aN+')':'')+'</div>':''].join('')||'<span class="unk">ще нічого</span>')+'</td>'+
+        '<td data-l="Дії">'+([(l.reqT||l.jT)?'<div class="ok">📢 заявка в канал · '+fmt(l.reqT||l.jT)+(l.left?' <span class="no">(вийшов)</span>':'')+(l.joinSent?' <span class="src">· Meta ✓</span>':'')+'</div>':(l.chT?'<div class="ok">📢 канал · '+fmt(l.chT)+'</div>':''), l.mgT?'<div class="ok">✍️ менеджер · '+fmt(l.mgT)+'</div>':'', l.wT?'<div>💬 боту · '+fmt(l.wT)+(l.msgs>1?' ('+l.msgs+')':'')+'</div>':'', l.aT?'<div class="src">↩️ ви написали · '+fmt(l.aT)+(l.aN>1?' ('+l.aN+')':'')+'</div>':''].join('')||'<span class="unk">ще нічого</span>')+'</td>'+
         '<td data-l="Статус"><span class="badge s-'+l.status+'">'+esc(DATA.statuses[l.status]||l.status)+'</span><br><select data-id="'+l.id+'" class="stSel">'+opts+'</select></td>'+
         '<td data-l="Нотатка"><input data-id="'+l.id+'" class="noteIn" value="'+esc(l.note)+'" placeholder="Що хоче, домовленості…"><button class="b cardBtn" data-id="'+l.id+'" style="margin-top:6px;padding:5px 10px;font-size:13px">✍️ Написати в боті</button></td></tr>';
     }).join('');
