@@ -187,7 +187,7 @@ export function channelButtons(chLink, mgLink) {
   const channel = chLink ?? env("CHANNEL_URL", "https://t.me/+0SrICBF64RIxZTIy");
   const manager = mgLink ?? env("MANAGER_URL", "https://t.me/victor_oliynik");
   const b = [];
-  if (channel) b.push([{ text: env("CHANNEL_BUTTON", "📢 Перейти в канал (відгуки клієнтів)"), url: channel }]);
+  if (channel) b.push([{ text: env("CHANNEL_BUTTON", "📢 ПІДПИСАТИСЯ НА КАНАЛ"), url: channel }]);
   if (manager) b.push([{ text: env("MANAGER_BUTTON", "💬 Зв’язатись з менеджером"), url: manager }]);
   return b;
 }
