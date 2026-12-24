@@ -192,4 +192,46 @@ export function channelButtons(chLink, mgLink) {
   return b;
 }
 // Лід уже в каналі (подав заявку або вступив і не вийшов)
+// Вступив у канал за вашим посиланням (навіть якщо потім вийшов) — так рахують і бот, і CRM
+export const joined = (l) => !!((l.reqT || l.jT || l.chT) && l.viaBot !== false);
 export const inChannel = (l) => !!((l.reqT || l.jT || l.chT) && !l.left);
+
+// ---------- Нагадування «підпишіться на канал» тим, хто натиснув Start, але не вступив ----------
+// Без розкладу (кредити Netlify): перевірка запускається попутно — при кожному оновленні від Telegram
+// і при відкритті CRM, не частіше ніж раз на 2 хв. REMIND=0 — вимкнути; REMIND_AFTER_MIN — через скільки хвилин.
+export async function addPending(id, t) {
+  const p = (await getJSON("pend")) || [];
+  if (!p.some((x) => x.id === id)) { p.push({ id, t }); await setJSON("pend", p); }
+}
+export async function remindPending() {
+  if (env("REMIND", "1") !== "1") return;
+  const now = Date.now();
+  const last = (await getJSON("rem/last")) || 0;
+  if (now - last < 120e3) return;
+  await setJSON("rem/last", now);
+  const cfg = await getCfg();
+  if (!cfg.channel) return; // без бота в каналі не знаємо, хто вже підписався
+  const after = (parseFloat(env("REMIND_AFTER_MIN", "30")) || 30) * 60e3;
+  let p = (await getJSON("pend")) || [];
+  const due = p.filter((x) => now - x.t >= after).slice(0, 20);
+  if (!due.length) return;
+  const text = env("REMIND_TEXT",
+    "👋 Ви ще не підписалися на наш канал!\n\n📢 Там розцінки, як ми працюємо і відгуки клієнтів — підпишіться, щоб не загубити нас 👇")
+    .replace(/\\n/g, "\n");
+  for (const x of due) {
+    const lead = await getJSON("l/" + x.id);
+    if (lead && !inChannel(lead) && !lead.blocked && !lead.remindT && now - x.t < 3 * 864e5) {
+      try {
+        await tg("sendMessage", { chat_id: x.id, text, parse_mode: "HTML", reply_markup: { inline_keyboard: channelButtons() } });
+        lead.remindT = now;
+      } catch (e) {
+        if (/blocked|deactivated|chat not found/i.test(e.message)) lead.blocked = true;
+        else console.error("remind", x.id, e.message);
+      }
+      await setJSON("l/" + x.id, lead);
+    }
+  }
+  const done = new Set(due.map((x) => x.id));
+  p = ((await getJSON("pend")) || []).filter((x) => !done.has(x.id) && now - x.t < 3 * 864e5);
+  await setJSON("pend", p);
+}

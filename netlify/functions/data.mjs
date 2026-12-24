@@ -1,10 +1,11 @@
 // Дані для CRM (/crm.html): GET — ліди і переходи, POST — змінити статус / нотатку.
-import { store, getJSON, setJSON, isAdminReq, STATUSES, kyivDate, sendLeadCard, loadLeads } from "../lib/lib.mjs";
+import { store, getJSON, setJSON, isAdminReq, STATUSES, kyivDate, sendLeadCard, loadLeads, remindPending } from "../lib/lib.mjs";
 
 const json = (d, s = 200) => new Response(JSON.stringify(d), { status: s, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
 
 export default async (req) => {
   if (!isAdminReq(req)) return json({ error: "Невірний ключ доступу" }, 401);
+  await remindPending().catch(() => {}); // попутна перевірка нагадувань про канал
 
   if (req.method === "POST") {
     let b = {};
@@ -26,7 +27,7 @@ export default async (req) => {
     .map((l) => ({
       id: l.id, t: l.t, clickT: l.clickT || null, wT: l.wT || null, msgs: l.msgs || 0,
       user: l.user, status: l.status, note: l.note || "", direct: !!l.direct,
-      g: l.g || "", ad: l.ad || "", cmp: l.cmp || "", device: l.device || "", app: l.app || "", sent: !!l.sent, joinSent: !!l.joinSent, viaBot: l.viaBot,
+      g: l.g || "", ad: l.ad || "", cmp: l.cmp || "", device: l.device || "", app: l.app || "", sent: !!l.sent, joinSent: !!l.joinSent, viaBot: l.viaBot, src: l.src || "", remindT: l.remindT || null,
       aT: l.aT || null, aN: l.aN || 0,
       chT: l.chT || null, mgT: l.mgT || null, reqT: l.reqT || null, jT: l.jT || null, left: !!l.left,
     }))

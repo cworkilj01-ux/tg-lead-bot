@@ -5,7 +5,7 @@
 import {
   getJSON, setJSON, tg, sendLead, env, getCfg, saveCfg, device, app,
   notifyAdmins, userLink, sourceText, fmtTime, esc, store, sendLeadCard, loadLeads,
-  kyivDate, channelButtons, isOurLink, inChannel, metaCreds, sendJoin, JOIN_EVENT,
+  kyivDate, channelButtons, isOurLink, inChannel, joined, metaCreds, addPending, remindPending, sendJoin, JOIN_EVENT,
 } from "../lib/lib.mjs";
 import { kickBroadcast, recipients } from "../lib/bcast.mjs";
 
@@ -30,6 +30,7 @@ export default async (req) => {
     else if (u.chat_member) await onChatMember(u.chat_member);
     else if (u.my_chat_member) await onBotInChannel(u.my_chat_member);
   } catch (e) { console.error(e); }
+  await remindPending().catch((e) => console.error("remind", e)); // попутна перевірка нагадувань
   return new Response("ok");
 };
 
@@ -120,6 +121,7 @@ async function onStart(m, code, isAdm) {
   await setJSON(key, lead);
 
   if (isNew) {
+    await addPending(user.id, lead.t); // через 30 хв нагадаємо про канал, якщо не підпишеться
     // Сповіщення адмінам. На нього можна натиснути «Відповісти» — і повідомлення піде ліду в бот.
     const text =
       `🆕 <b>Новий лід</b> — натиснув «Почати»\n\n👤 ${userLink(user)}\n📣 ${esc(sourceText(lead))}\n` +
@@ -477,12 +479,12 @@ async function sendStats(chatId) {
     const counts = await Promise.all(days.map(async (d) => (await store().list({ prefix: "v/" + d + "/" })).blobs.length));
     const v = counts.reduce((a, b) => a + b, 0);
     const L = leads.filter((l) => l.t && set.has(kyivDate(l.t)));
-    const ch = c(L, inChannel);
+    const ch = c(L, joined), lf = c(L, (l) => joined(l) && l.left);
     text += `\n<b>${name}</b>\nПереходів: ${v} → Лідів: ${L.length} (${pct(L.length, v)})\n` +
-            `📢 У канал: ${ch} (${pct(ch, L.length)}) · 💬 Написали: ${c(L, (l) => l.wT)} · ⭐ Клієнтів: ${c(L, (l) => l.status === "client")}\n`;
+            `📢 Вступили в канал: ${ch} (${pct(ch, L.length)})${lf ? `, з них вийшли ${lf}` : ""} · 💬 Написали: ${c(L, (l) => l.wT)} · ⭐ Клієнтів: ${c(L, (l) => l.status === "client")}\n`;
   }
-  const ch = c(leads, inChannel);
-  text += `\n<b>Усього</b>\nЛідів: ${leads.length} · 📢 У каналі: ${ch} (${pct(ch, leads.length)}) · 💬 Написали: ${c(leads, (l) => l.wT)} · ⭐ Клієнтів: ${c(leads, (l) => l.status === "client")}` +
+  const ch = c(leads, joined), lf = c(leads, (l) => joined(l) && l.left);
+  text += `\n<b>Усього</b>\nЛідів: ${leads.length} · 📢 Вступили в канал: ${ch} (${pct(ch, leads.length)})${lf ? `, з них вийшли ${lf}` : ""} · 💬 Написали: ${c(leads, (l) => l.wT)} · ⭐ Клієнтів: ${c(leads, (l) => l.status === "client")}` +
           (c(leads, (l) => l.blocked) ? `\n🚫 Заблокували бота: ${c(leads, (l) => l.blocked)}` : "") +
           (all.length > leads.length ? `\n➖ Напряму в бота (не рахуються): ${all.length - leads.length}` : "") +
           (cfg.channel ? "" : "\n\n⚠️ Бот не доданий у канал адміністратором — «У канал» не рахується.");
@@ -494,12 +496,23 @@ async function onJoinRequest(r) {
   const viaBot = isOurLink(r.invite_link);
   // Схвалюємо автоматично ЛИШЕ заявки за вашим посиланням (CHANNEL_URL). Решта (інші запрошувальні посилання)
   // лишаються на ручний розгляд адміністраторів каналу. AUTO_APPROVE=0 — не схвалювати нікого автоматично.
-  if (viaBot && env("AUTO_APPROVE", "1") === "1") {
+  if (!viaBot) return; // не за вашим посиланням — не чіпаємо і не рахуємо
+  let lead = await getJSON("l/" + r.from.id);
+  // Людина прийшла в канал за вашим посиланням, минаючи бота: бот пише їй першим (Telegram дозволяє це
+  // протягом 5 хв після заявки і ДО її схвалення) — так вона потрапляє в базу бота. GREET_JOIN=0 — вимкнути.
+  if (!lead && env("GREET_JOIN", "1") === "1" && r.user_chat_id) {
+    await tg("sendMessage", { chat_id: r.user_chat_id, parse_mode: "HTML", disable_web_page_preview: true,
+      reply_markup: { inline_keyboard: channelButtons().slice(1) },
+      text: env("GREET_JOIN_TEXT",
+        "👋 Вітаємо в нашому каналі!\n\nМи допомагаємо з бронюванням, відстрочкою, ВЛК, звільненням зі служби та іншими питаннями.\n\n" +
+        "💬 Опишіть свою ситуацію у відповідь на це повідомлення або напишіть менеджеру — підкажемо, як вирішити.").replace(/\\n/g, "\n"),
+    }).catch((e) => console.error("greet", e.message));
+    lead = { id: r.from.id, t: Date.now(), user: who(r.from), status: "started", direct: true, src: "channel", tries: 0, sent: false };
+  }
+  if (env("AUTO_APPROVE", "1") === "1") {
     await tg("approveChatJoinRequest", { chat_id: r.chat.id, user_id: r.from.id }).catch((e) => console.error(e));
   }
-  if (!viaBot) return; // не за вашим посиланням — не рахуємо
-  const lead = await getJSON("l/" + r.from.id);
-  if (!lead) return; // не наш лід — ігноруємо
+  if (!lead) return;
   if (!lead.reqT) lead.reqT = Date.now();
   lead.viaBot = true;
   if (!lead.direct) await joinedChannel(lead);
